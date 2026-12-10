@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.OpenRemote" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#FF12151A</item>
+        <item name="android:statusBarColor">#FF12151A</item>
+        <item name="android:navigationBarColor">#FF12151A</item>
+    </style>
+</resources>

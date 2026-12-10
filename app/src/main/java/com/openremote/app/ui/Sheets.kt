@@ -3,6 +3,7 @@
 package com.openremote.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -32,40 +33,40 @@ import com.openremote.app.model.*
 
 @Composable
 fun TvPickerSheet(
-    tvs: List<Tv>, current: Tv?, conn: ConnState, scanning: Boolean,
-    onSelect: (Tv) -> Unit, onRemove: (Tv) -> Unit, onScan: () -> Unit,
-    onAddIp: () -> Unit, onDemo: () -> Unit, onDismiss: () -> Unit
+    tvs: List<Tv>, current: Tv?, scanning: Boolean,
+    onSelect: (Tv) -> Unit, onScan: () -> Unit, onAddIp: () -> Unit, onDemo: () -> Unit, onDismiss: () -> Unit
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Panel) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState())) {
-            Text("Your TVs", fontSize = 20.sp)
+            Text("TVs in the Same Network", fontSize = 20.sp)
             Spacer(Modifier.height(8.dp))
             if (tvs.isEmpty()) {
-                Text("No TVs yet. Scan your Wi-Fi, or add one by its IP address.", color = Dim, modifier = Modifier.padding(vertical = 12.dp))
+                Row(Modifier.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (scanning) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Text("Looking for TVs…", color = Dim)
+                    } else {
+                        Text("No TVs found. Make sure the TV is on and on this Wi-Fi, or add it by IP.", color = Dim)
+                    }
+                }
             }
             tvs.forEach { tv ->
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { onSelect(tv) }.padding(start = 8.dp),
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { onSelect(tv) }.padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(Icons.Default.Tv, null, tint = Dim)
                     Column(Modifier.weight(1f).padding(12.dp)) {
                         Text(tv.name, maxLines = 1)
-                        Text("${tv.ip} · ${tv.brand.label}", color = Dim, fontSize = 12.sp)
+                        Text("${tv.brand.label} · ${tv.ip}", color = Dim, fontSize = 12.sp)
                     }
                     if (tv.id == current?.id) Icon(Icons.Default.Check, "Selected", tint = Accent)
-                    IconButton(onClick = { onRemove(tv) }) { Icon(Icons.Default.Delete, "Remove", tint = Dim) }
                 }
             }
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = onScan, enabled = !scanning) {
-                    if (scanning) {
-                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Color(0xFF0B1020))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Scanning…")
-                    } else Text("Scan Wi-Fi")
-                }
+                Button(onClick = onScan, enabled = !scanning) { Text(if (scanning) "Scanning…" else "Scan again") }
                 OutlinedButton(onClick = onAddIp) { Text("Add by IP") }
                 TextButton(onClick = onDemo) { Text("Demo TV") }
             }
@@ -107,66 +108,98 @@ fun AppsSheet(onPick: (AppEntry) -> Unit, onDismiss: () -> Unit) {
             columns = GridCells.Fixed(4),
             modifier = Modifier.heightIn(max = 460.dp).padding(horizontal = 16.dp).padding(bottom = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(Catalog.all) { app ->
-                Tile(Modifier, app.name, onClick = { onPick(app) }) {
-                    Box(Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(Color(app.color)), contentAlignment = Alignment.Center) {
-                        Text(app.name.first().toString(), color = Color.White, fontSize = 22.sp)
-                    }
-                }
+                Tile(Modifier, Color(app.color), height = 58.dp, onClick = { onPick(app) }) { AppContent(app, true) }
             }
         }
     }
 }
 
 @Composable
-fun InputsSheet(hdmi: Map<Int, HdmiDevice>, onPick: (Int) -> Unit, onLong: (Int) -> Unit, onDismiss: () -> Unit) {
+fun InputsSheet(inputs: Map<Int, InputConfig>, onPick: (Int) -> Unit, onLong: (Int) -> Unit, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Panel) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(4),
             modifier = Modifier.heightIn(max = 460.dp).padding(horizontal = 16.dp).padding(bottom = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items((1..6).toList()) { i ->
-                InputTile(Modifier, i, hdmi[i] ?: HdmiDevice.GENERIC, onClick = { onPick(i) }, onLong = if (i <= 4) ({ onLong(i) }) else null)
+                Tile(Modifier, Panel2, height = 58.dp, onClick = { onPick(i) }, onLong = { onLong(i) }) {
+                    InputContent(inputs[i] ?: defaultInput(i))
+                }
             }
         }
     }
 }
 
 @Composable
-fun HdmiTypeDialog(index: Int, current: HdmiDevice, onPick: (HdmiDevice) -> Unit, onDismiss: () -> Unit) {
+fun InputEditDialog(index: Int, current: InputConfig, onSave: (InputConfig) -> Unit, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf(current.name) }
+    var iconId by remember { mutableStateOf(current.iconId) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("What's on HDMI $index?") },
+        title = { Text("Name this input") },
         text = {
             Column {
-                HdmiDevice.values().forEach { d ->
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onPick(d) }.padding(vertical = 10.dp, horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(deviceIcon(d), null, tint = if (d == current) Accent else Dim)
-                        Spacer(Modifier.width(12.dp))
-                        Text(d.label, color = if (d == current) Accent else Color.White)
+                OutlinedTextField(value = name, onValueChange = { name = it.take(14) }, singleLine = true, label = { Text("Name") })
+                Spacer(Modifier.height(12.dp))
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(5),
+                    modifier = Modifier.height(210.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(InputIcons.all) { ic ->
+                        Box(
+                            Modifier.height(46.dp).clip(RoundedCornerShape(10.dp)).background(Panel2)
+                                .then(if (ic.id == iconId) Modifier.border(2.dp, Accent, RoundedCornerShape(10.dp)) else Modifier)
+                                .clickable { iconId = ic.id },
+                            contentAlignment = Alignment.Center
+                        ) { InputIconView(ic, 24.dp) }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+        confirmButton = { TextButton(onClick = { onSave(InputConfig(name.ifBlank { defaultInput(index).name }, iconId)) }) { Text("Save") } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { onSave(defaultInput(index)) }) { Text("Reset") }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        }
     )
 }
 
 @Composable
-fun TvInfoDialog(tv: Tv?, conn: ConnState, onDismiss: () -> Unit) {
-    val status = when (conn) {
-        ConnState.Idle -> "Not connected"
-        ConnState.Connecting -> "Connecting…"
-        is ConnState.Connected -> conn.note
-        is ConnState.Failed -> conn.reason
+fun ChannelsSheet(onDigit: (String) -> Unit, send: (Key) -> Unit, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Panel) {
+        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("CH-", "0", "CH+")).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { label ->
+                        Box(
+                            Modifier.weight(1f).height(58.dp).clip(RoundedCornerShape(18.dp)).background(Panel2)
+                                .clickable {
+                                    when (label) {
+                                        "CH-" -> send(Key.CH_DOWN)
+                                        "CH+" -> send(Key.CH_UP)
+                                        else -> onDigit(label)
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) { Text(label, fontSize = 20.sp) }
+                    }
+                }
+            }
+        }
     }
+}
+
+@Composable
+fun TvInfoDialog(tv: Tv?, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("TV settings") },
@@ -178,7 +211,6 @@ fun TvInfoDialog(tv: Tv?, conn: ConnState, onDismiss: () -> Unit) {
                 InfoRow("IP address", tv.ip)
                 InfoRow("MAC address", tv.mac.ifBlank { "Not reported" })
                 InfoRow("Platform", tv.brand.label)
-                InfoRow("Status", status)
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
@@ -229,6 +261,8 @@ fun SettingsSheet(s: Settings, onChange: (Settings) -> Unit, onDismiss: () -> Un
             SwitchRow("Phone volume buttons", "Control the TV volume with the phone's buttons", s.hardwareVolume) { onChange(s.copy(hardwareVolume = it)) }
             SliderRow("Trackpad sensitivity", s.trackpadSens) { onChange(s.copy(trackpadSens = it)) }
             SliderRow("Gyro sensitivity", s.gyroSens) { onChange(s.copy(gyroSens = it)) }
+            Spacer(Modifier.height(12.dp))
+            Text("Tip: long-press an input to rename it and pick an icon (PlayStation, Xbox, Switch…).", color = Dim, fontSize = 12.sp)
             Spacer(Modifier.height(16.dp))
             Text("OpenRemote 0.1.0 · GPL-3.0 · open source", color = Dim, fontSize = 12.sp)
         }

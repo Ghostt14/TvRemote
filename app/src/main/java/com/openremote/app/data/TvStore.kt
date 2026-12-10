@@ -2,36 +2,26 @@ package com.openremote.app.data
 
 import android.content.Context
 import com.openremote.app.model.*
-import org.json.JSONArray
 import org.json.JSONObject
 
-/** Remembers TVs, the last used TV and settings. Pairing credentials (tokens/certs) will live here too. */
+/** Remembers only the last-used TV (for silent reconnect), settings and input names. Pairing tokens will live here too. */
 class TvStore(ctx: Context) {
     private val p = ctx.getSharedPreferences("openremote", Context.MODE_PRIVATE)
 
-    fun loadTvs(): List<Tv> = try {
-        val a = JSONArray(p.getString("tvs", "[]"))
-        (0 until a.length()).map {
-            val o = a.getJSONObject(it)
-            Tv(
-                o.getString("id"), o.getString("name"), o.getString("ip"),
-                runCatching { Brand.valueOf(o.getString("brand")) }.getOrDefault(Brand.UNKNOWN),
-                o.optString("model"), o.optString("mac")
-            )
-        }
-    } catch (e: Exception) { emptyList() }
+    fun loadLast(): Tv? = try {
+        val o = JSONObject(p.getString("lastTv", null) ?: return null)
+        Tv(
+            o.getString("id"), o.getString("name"), o.getString("ip"),
+            runCatching { Brand.valueOf(o.getString("brand")) }.getOrDefault(Brand.UNKNOWN),
+            o.optString("model"), o.optString("mac")
+        )
+    } catch (e: Exception) { null }
 
-    fun saveTvs(list: List<Tv>) {
-        val a = JSONArray()
-        list.forEach {
-            a.put(JSONObject().put("id", it.id).put("name", it.name).put("ip", it.ip)
-                .put("brand", it.brand.name).put("model", it.model).put("mac", it.mac))
-        }
-        p.edit().putString("tvs", a.toString()).apply()
+    fun saveLast(tv: Tv) {
+        val o = JSONObject().put("id", tv.id).put("name", tv.name).put("ip", tv.ip)
+            .put("brand", tv.brand.name).put("model", tv.model).put("mac", tv.mac)
+        p.edit().putString("lastTv", o.toString()).apply()
     }
-
-    fun lastId(): String? = p.getString("last", null)
-    fun saveLast(id: String) = p.edit().putString("last", id).apply()
 
     fun loadSettings() = Settings(
         volumeSlider = p.getBoolean("volumeSlider", false),
@@ -47,9 +37,11 @@ class TvStore(ctx: Context) {
         .putBoolean("autoConnect", s.autoConnect).putBoolean("hardwareVolume", s.hardwareVolume)
         .putFloat("gyroSens", s.gyroSens).putFloat("trackpadSens", s.trackpadSens).apply()
 
-    fun loadHdmi(): Map<Int, HdmiDevice> = (1..6).associateWith {
-        runCatching { HdmiDevice.valueOf(p.getString("hdmi_$it", "GENERIC")!!) }.getOrDefault(HdmiDevice.GENERIC)
+    fun loadInputs(): Map<Int, InputConfig> = (1..6).associateWith {
+        val d = defaultInput(it)
+        InputConfig(p.getString("in_name_$it", d.name) ?: d.name, p.getString("in_icon_$it", d.iconId) ?: d.iconId)
     }
 
-    fun saveHdmi(index: Int, d: HdmiDevice) = p.edit().putString("hdmi_$index", d.name).apply()
+    fun saveInput(i: Int, c: InputConfig) =
+        p.edit().putString("in_name_$i", c.name).putString("in_icon_$i", c.iconId).apply()
 }

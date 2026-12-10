@@ -18,19 +18,20 @@ import kotlinx.coroutines.launch
 class RemoteViewModel(app: Application) : AndroidViewModel(app) {
     private val store = TvStore(app)
 
-    val tvs = MutableStateFlow(store.loadTvs())
+    /** TVs found on the network right now. Nothing is stored: every scan starts fresh. */
+    val found = MutableStateFlow<List<Tv>>(emptyList())
     val current = MutableStateFlow<Tv?>(null)
     val conn = MutableStateFlow<ConnState>(ConnState.Idle)
     val scanning = MutableStateFlow(false)
     val settings = MutableStateFlow(store.loadSettings())
-    val hdmi = MutableStateFlow(store.loadHdmi())
+    val inputs = MutableStateFlow(store.loadInputs())
     val toast = MutableSharedFlow<String>(extraBufferCapacity = 4)
 
     private var driver: TvDriver? = null
     private var loop: Job? = null
 
     init {
-        val last = tvs.value.firstOrNull { it.id == store.lastId() }
+        val last = store.loadLast()
         if (last != null) {
             if (settings.value.autoConnect) select(last) else current.value = last
         }
@@ -41,7 +42,7 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
         loop?.cancel()
         driver?.close()
         current.value = tv
-        store.saveLast(tv.id)
+        store.saveLast(tv)
         conn.value = ConnState.Connecting
         val d = DriverFactory.create(tv)
         driver = d
@@ -51,19 +52,13 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
                 conn.value = r
                 if (r is ConnState.Connected) {
                     val info = d.fetchInfo()
-                    if (info != current.value) updateTv(info)
+                    if (info != current.value) { current.value = info; store.saveLast(info) }
                     while (isActive && d.ping()) delay(5000)
-                    conn.value = ConnState.Failed("Connection lost · retrying")
+                    conn.value = ConnState.Failed("Connection lost")
                 }
                 delay(3000)
             }
         }
-    }
-
-    private fun updateTv(tv: Tv) {
-        tvs.value = tvs.value.map { if (it.id == tv.id) tv else it }
-        current.value = tv
-        store.saveTvs(tvs.value)
     }
 
     fun key(k: Key) { driver?.key(k) }
@@ -71,55 +66,32 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
     fun text(s: String) { driver?.sendText(s) }
     fun launch(app: AppEntry) {
         val ok = driver?.launch(app) ?: false
-        if (!ok) toast.tryEmit("${app.name}: not available on this TV yet")
+        if (!ok) toast.tryEmit("${app.name} isn't available on this TV yet")
     }
 
     fun scan() {
         if (scanning.value) return
         viewModelScope.launch {
             scanning.value = true
-            val found = Discovery.scan()
-            val known = tvs.value.map { it.id }.toSet()
-            val fresh = found.filter { it.id !in known }
-            tvs.value = tvs.value + fresh
-            store.saveTvs(tvs.value)
+            found.value = Discovery.scan(getApplication())
             scanning.value = false
-            toast.tryEmit(if (found.isEmpty()) "No TVs found on this Wi-Fi" else "Found ${found.size} TV(s), ${fresh.size} new")
         }
     }
 
     fun addManual(ip: String, brand: Brand) {
-        val tv = Tv("${brand.name}-$ip", "${brand.label} TV ($ip)", ip.trim(), brand)
-        if (tvs.value.none { it.id == tv.id }) {
-            tvs.value = tvs.value + tv
-            store.saveTvs(tvs.value)
-        }
-        select(tvs.value.first { it.id == tv.id })
+        val name = if (brand.label.contains("TV")) brand.label else "${brand.label} TV"
+        select(Tv("${brand.name}-${ip.trim()}", name, ip.trim(), brand))
     }
 
     fun addDemo() {
-        val tv = Tv("demo", "Living Room (demo)", "0.0.0.0", Brand.DEMO, "Demo Model X1", "AA:BB:CC:DD:EE:FF")
-        if (tvs.value.none { it.id == "demo" }) {
-            tvs.value = tvs.value + tv
-            store.saveTvs(tvs.value)
-        }
-        select(tv)
-    }
-
-    fun remove(tv: Tv) {
-        tvs.value = tvs.value.filter { it.id != tv.id }
-        store.saveTvs(tvs.value)
-        if (current.value?.id == tv.id) {
-            loop?.cancel(); driver?.close(); driver = null
-            current.value = null; conn.value = ConnState.Idle
-        }
+        select(Tv("demo", "Living Room (demo)", "0.0.0.0", Brand.DEMO, "Demo Model X1", "AA:BB:CC:DD:EE:FF"))
     }
 
     fun setSettings(s: Settings) { settings.value = s; store.saveSettings(s) }
 
-    fun setHdmiDevice(index: Int, d: HdmiDevice) {
-        hdmi.value = hdmi.value + (index to d)
-        store.saveHdmi(index, d)
+    fun setInputConfig(index: Int, c: InputConfig) {
+        inputs.value = inputs.value + (index to c)
+        store.saveInput(index, c)
     }
 
     override fun onCleared() { loop?.cancel(); driver?.close() }

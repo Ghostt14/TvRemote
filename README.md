@@ -12,10 +12,10 @@ A free, open-source universal TV remote for Android. One app, any TV on your Wi-
 | Nothing installed on the TV | Only protocols the TV already speaks (Roku ECP, Android TV Remote v2, Samsung/LG WebSockets, Fire TV). |
 | Pair once, never again | Pairing tokens/certificates are stored per TV on the phone and reused silently on every launch. |
 | Instant, no-lag input | One persistent connection per TV, kept alive and auto-reconnected. Keys go through an ordered background queue, never blocking the UI. Hold-to-repeat on arrows and volume. |
-| Finds your TV by itself | Scans the local network for each brand's control port, or add a TV by IP. |
+| Finds your TV by itself | Broadcast discovery (SSDP) for names and models, plus a scan for each brand's control port. Nothing to save: the finder always shows what's on the network now. Or add a TV by IP. |
 | Smooth volume | Up/down arrows, or a slider that fires fast up/down presses (most TVs can't set an exact level). |
 | Trackpad and Wii-style pointing | Trackpad swipes become arrow keys. Gyro mode: hold the pad and tilt the phone. Real pointer support comes later for TVs that have one (LG). |
-| Know what's on each HDMI port | Long-press an input and say what's plugged in (PS5, Xbox, Switch…) to get its icon. Auto-detect later where the TV reports it. |
+| Know what's on each HDMI port | Long-press an input, name it and pick an icon (PlayStation, Xbox, Switch… from the Simple Icons library). Auto-detect later where the TV reports it. |
 
 ## What works today
 
@@ -54,3 +54,6 @@ To add a brand: implement `TvDriver`, then return it from `DriverFactory`.
 GPL-3.0. You're free to use, modify and share this, but any version you distribute must stay open source under the same license and keep the original copyright notice.
 
 Copyright (C) 2026 YOUR NAME
+
+
+Icon credits are in [ICONS.md](ICONS.md).

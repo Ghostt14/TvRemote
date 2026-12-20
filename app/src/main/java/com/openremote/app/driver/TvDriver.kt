@@ -1,5 +1,7 @@
 package com.openremote.app.driver
 
+import android.content.Context
+import com.openremote.app.data.TvStore
 import com.openremote.app.model.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -42,8 +44,11 @@ abstract class BaseDriver : TvDriver {
 }
 
 object DriverFactory {
-    fun create(tv: Tv): TvDriver = when (tv.brand) {
+    fun create(tv: Tv, ctx: Context, store: TvStore): TvDriver = when (tv.brand) {
         Brand.ROKU -> RokuDriver(tv)
+        Brand.SAMSUNG -> SamsungDriver(tv, store)
+        Brand.LG -> LgDriver(tv, store)
+        Brand.FIRE_TV -> FireTvDriver(tv, ctx.applicationContext)
         else -> StubDriver(tv)
     }
 }

@@ -76,8 +76,8 @@ fun RepeatBox(
 
 @Composable
 private fun BoxScope.Arrow(icon: ImageVector, at: Alignment, key: Key, send: (Key) -> Unit, tick: () -> Unit) {
-    RepeatBox(Modifier.align(at).padding(8.dp).size(58.dp).clip(CircleShape), onPress = { tick(); send(key) }) { p ->
-        Icon(icon, key.name, tint = if (p) Accent else Color.White, modifier = Modifier.size(34.dp))
+    RepeatBox(Modifier.align(at).padding(10.dp).size(76.dp).clip(CircleShape), onPress = { tick(); send(key) }) { p ->
+        Icon(icon, key.name, tint = if (p) Accent else Color.White, modifier = Modifier.size(44.dp))
     }
 }
 
@@ -89,11 +89,11 @@ fun DPad(size: androidx.compose.ui.unit.Dp, send: (Key) -> Unit, tick: () -> Uni
         Arrow(Icons.AutoMirrored.Filled.KeyboardArrowLeft, Alignment.CenterStart, Key.LEFT, send, tick)
         Arrow(Icons.AutoMirrored.Filled.KeyboardArrowRight, Alignment.CenterEnd, Key.RIGHT, send, tick)
         RepeatBox(
-            Modifier.align(Alignment.Center).size(70.dp).clip(CircleShape).background(Accent),
+            Modifier.align(Alignment.Center).size(96.dp).clip(CircleShape).background(Accent),
             repeat = false,
             onPress = { tick(); send(Key.OK) }
         ) { p ->
-            Text("OK", color = if (p) Color.White else Color(0xFF0B1020), fontSize = 18.sp)
+            Text("OK", color = if (p) Color.White else Color(0xFF0B1020), fontSize = 22.sp)
         }
     }
 }
@@ -218,72 +218,61 @@ fun VolumeSlider(modifier: Modifier, send: (Key) -> Unit, tick: () -> Unit) {
 @Composable
 private fun RockerButton(modifier: Modifier, icon: ImageVector, key: Key, send: (Key) -> Unit, tick: () -> Unit) {
     RepeatBox(modifier.fillMaxWidth(), onPress = { tick(); send(key) }) { p ->
-        Icon(icon, key.name, tint = if (p) Accent else Color.White, modifier = Modifier.size(36.dp))
+        Icon(icon, key.name, tint = if (p) Accent else Color.White, modifier = Modifier.size(34.dp))
     }
 }
 
+/** The big pad: D-pad, trackpad or gyro area. */
 @Composable
-fun ControlArea(
-    mode: ControlMode,
+fun PadArea(mode: ControlMode, settings: Settings, send: (Key) -> Unit, tick: () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        val side = maxWidth.coerceAtMost(270.dp)
+        when (mode) {
+            ControlMode.DPAD -> DPad(side, send, tick)
+            ControlMode.TRACKPAD -> TrackPad(Modifier.fillMaxWidth().height(270.dp), settings.trackpadSens, send, tick)
+            ControlMode.GYRO -> GyroPad(Modifier.fillMaxWidth().height(270.dp), settings.gyroSens, send, tick)
+        }
+    }
+}
+
+/** Volume rocker that turns into a channel rocker in place. Tap or swipe the header to switch. */
+@Composable
+fun Rocker(
+    modifier: Modifier,
     channelMode: Boolean,
     onChannelMode: (Boolean) -> Unit,
     settings: Settings,
     send: (Key) -> Unit,
     tick: () -> Unit
 ) {
-    val rockerW = 68.dp
-    BoxWithConstraints(Modifier.fillMaxWidth().height(272.dp)) {
-        val railPx = with(LocalDensity.current) { (maxWidth - rockerW).toPx() }
-        val x = remember(railPx) { Animatable(if (channelMode) railPx else 0f) }
-        val scope = rememberCoroutineScope()
-        val padW = (maxWidth - (rockerW + 8.dp) * 2).coerceAtLeast(130.dp)
-
-        Box(Modifier.align(Alignment.Center)) {
-            when (mode) {
-                ControlMode.DPAD -> DPad(padW.coerceAtMost(200.dp), send, tick)
-                ControlMode.TRACKPAD -> TrackPad(Modifier.width(padW).height(250.dp), settings.trackpadSens, send, tick)
-                ControlMode.GYRO -> GyroPad(Modifier.width(padW).height(250.dp), settings.gyroSens, send, tick)
-            }
-        }
-
-        val settle = {
-            val t = if (x.value > railPx / 2) railPx else 0f
-            onChannelMode(t > 0f)
-            scope.launch { x.animateTo(t) }
-            Unit
-        }
-
+    val toggle by rememberUpdatedState({ tick(); onChannelMode(!channelMode) })
+    Column(
+        modifier.clip(RoundedCornerShape(26.dp)).background(Panel),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
         Column(
             Modifier
-                .offset { IntOffset(x.value.roundToInt(), 0) }
-                .width(rockerW)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(34.dp))
-                .background(Panel),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .fillMaxWidth()
+                .height(40.dp)
+                .pointerInput(Unit) { detectTapGestures(onTap = { toggle() }) }
+                .pointerInput(Unit) {
+                    var total = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { total = 0f },
+                        onDragEnd = { if (abs(total) > 40f) toggle() }
+                    ) { change, dx -> change.consume(); total += dx }
+                },
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .height(46.dp)
-                    .pointerInput(railPx) {
-                        detectHorizontalDragGestures(onDragEnd = { settle() }, onDragCancel = { settle() }) { change, dx ->
-                            change.consume()
-                            scope.launch { x.snapTo((x.value + dx).coerceIn(0f, railPx)) }
-                        }
-                    },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Icon(Icons.Default.SwapHoriz, "Drag to switch volume / channel", tint = Dim, modifier = Modifier.size(18.dp))
-                Text(if (channelMode) "CH" else "VOL", color = Accent, fontSize = 12.sp)
-            }
-            if (settings.volumeSlider && !channelMode) {
-                VolumeSlider(Modifier.weight(1f).fillMaxWidth(), send, tick)
-            } else {
-                RockerButton(Modifier.weight(1f), Icons.Default.KeyboardArrowUp, if (channelMode) Key.CH_UP else Key.VOL_UP, send, tick)
-                RockerButton(Modifier.weight(1f), Icons.Default.KeyboardArrowDown, if (channelMode) Key.CH_DOWN else Key.VOL_DOWN, send, tick)
-            }
+            Icon(Icons.Default.SwapHoriz, "Switch volume / channel", tint = Dim, modifier = Modifier.size(16.dp))
+            Text(if (channelMode) "CH" else "VOL", color = Color.White, fontSize = 12.sp)
+        }
+        if (settings.volumeSlider && !channelMode) {
+            VolumeSlider(Modifier.weight(1f).fillMaxWidth(), send, tick)
+        } else {
+            RockerButton(Modifier.weight(1f), Icons.Default.KeyboardArrowUp, if (channelMode) Key.CH_UP else Key.VOL_UP, send, tick)
+            RockerButton(Modifier.weight(1f), Icons.Default.KeyboardArrowDown, if (channelMode) Key.CH_DOWN else Key.VOL_DOWN, send, tick)
         }
     }
 }

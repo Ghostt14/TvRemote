@@ -25,7 +25,9 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -34,11 +36,10 @@ import com.openremote.app.model.*
 
 @Composable
 fun RemoteApp(vm: RemoteViewModel) {
-    val tvs by vm.tvs.collectAsStateWithLifecycle()
+    val found by vm.found.collectAsStateWithLifecycle()
     val current by vm.current.collectAsStateWithLifecycle()
-    val conn by vm.conn.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
-    val hdmi by vm.hdmi.collectAsStateWithLifecycle()
+    val inputs by vm.inputs.collectAsStateWithLifecycle()
     val scanning by vm.scanning.collectAsStateWithLifecycle()
 
     val ctx = LocalContext.current
@@ -53,8 +54,9 @@ fun RemoteApp(vm: RemoteViewModel) {
     var showSettings by remember { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
     var showKeyboard by remember { mutableStateOf(false) }
+    var showChannels by remember { mutableStateOf(false) }
     var showAddIp by remember { mutableStateOf(false) }
-    var editHdmi by remember { mutableStateOf<Int?>(null) }
+    var editInput by remember { mutableStateOf<Int?>(null) }
 
     // Stable lambdas so long-lived gesture handlers never hold stale copies.
     val send = remember { { k: Key -> vm.key(k) } }
@@ -63,8 +65,10 @@ fun RemoteApp(vm: RemoteViewModel) {
     LaunchedEffect(Unit) {
         vm.toast.collect { Toast.makeText(ctx, it, Toast.LENGTH_SHORT).show() }
     }
-    // First launch with no TVs: open the picker so the user can scan.
-    LaunchedEffect(Unit) { if (vm.tvs.value.isEmpty()) showPicker = true }
+    // Only when there is no remembered TV: open the finder straight away.
+    LaunchedEffect(Unit) { if (vm.current.value == null) showPicker = true }
+    // Opening the finder always means "show me what's on the network now".
+    LaunchedEffect(showPicker) { if (showPicker) vm.scan() }
 
     Column(
         Modifier
@@ -75,7 +79,7 @@ fun RemoteApp(vm: RemoteViewModel) {
             .verticalScroll(rememberScrollState())
     ) {
         TopBar(
-            tv = current, conn = conn,
+            tv = current,
             onPower = { tick(); send(Key.POWER) },
             onPick = { showPicker = true },
             onInfo = { showInfo = true },
@@ -84,58 +88,55 @@ fun RemoteApp(vm: RemoteViewModel) {
         Spacer(Modifier.height(10.dp))
         ModeToggle(mode) { mode = it }
         Spacer(Modifier.height(14.dp))
-        ControlArea(mode, channelMode, { channelMode = it }, settings, send, tick)
+        PadArea(mode, settings, send, tick)
         Spacer(Modifier.height(14.dp))
 
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            RoundAction(Icons.AutoMirrored.Filled.ArrowBack, "Back") { tick(); send(Key.BACK) }
-            RoundAction(Icons.Default.Home, "Home") { tick(); send(Key.HOME) }
-            RoundAction(Icons.Default.Mic, "Voice") {
-                tick(); send(Key.MIC)
-                Toast.makeText(ctx, "Assistant key sent. Voice typing is coming soon.", Toast.LENGTH_SHORT).show()
-            }
-            RoundAction(Icons.Default.Keyboard, "Keyboard") { showKeyboard = true }
-            RoundAction(Icons.AutoMirrored.Filled.VolumeOff, "Mute") { tick(); send(Key.MUTE) }
-        }
-
-        Spacer(Modifier.height(20.dp))
-        Text("Apps", color = Dim, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
-        Row(Modifier.fillMaxWidth()) {
-            Catalog.featured.forEach { app ->
-                Tile(Modifier.weight(1f), app.name, onClick = { tick(); vm.launch(app) }) {
-                    Box(Modifier.size(46.dp).clip(RoundedCornerShape(15.dp)).background(Color(app.color)), contentAlignment = Alignment.Center) {
-                        Text(app.name.first().toString(), color = Color.White, fontSize = 20.sp)
+        Row(Modifier.fillMaxWidth().height(150.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Rocker(Modifier.width(84.dp).fillMaxHeight(), channelMode, { channelMode = it }, settings, send, tick)
+            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    KeyBtn(Modifier.weight(1f).fillMaxHeight(), Icons.AutoMirrored.Filled.ArrowBack, "Back") { tick(); send(Key.BACK) }
+                    KeyBtn(Modifier.weight(1f).fillMaxHeight(), Icons.Default.Home, "Home") { tick(); send(Key.HOME) }
+                    KeyBtn(Modifier.weight(1f).fillMaxHeight(), Icons.Default.Mic, "Voice") {
+                        tick(); send(Key.MIC)
+                        Toast.makeText(ctx, "Assistant key sent. Voice typing is coming soon.", Toast.LENGTH_SHORT).show()
                     }
                 }
-            }
-            Tile(Modifier.weight(1f), "More", onClick = { showApps = true }) {
-                Box(Modifier.size(46.dp).clip(RoundedCornerShape(15.dp)).background(Panel), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.Apps, "More apps", tint = Color.White)
+                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    KeyBtn(Modifier.weight(1f).fillMaxHeight(), Icons.Default.Dialpad, "Channels") { showChannels = true }
+                    KeyBtn(Modifier.weight(1f).fillMaxHeight(), Icons.Default.Keyboard, "Keyboard") { showKeyboard = true }
+                    KeyBtn(Modifier.weight(1f).fillMaxHeight(), Icons.AutoMirrored.Filled.VolumeOff, "Mute") { tick(); send(Key.MUTE) }
                 }
             }
         }
 
         Spacer(Modifier.height(18.dp))
-        Text("Inputs", color = Dim, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
-        Row(Modifier.fillMaxWidth()) {
-            (1..4).forEach { i ->
-                val d = hdmi[i] ?: HdmiDevice.GENERIC
-                InputTile(Modifier.weight(1f), i, d, onClick = { tick(); vm.input(i) }, onLong = { editHdmi = i })
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Catalog.featured.forEach { app ->
+                Tile(Modifier.weight(1f), Color(app.color), onClick = { tick(); vm.launch(app) }) { AppContent(app, false) }
             }
-            Tile(Modifier.weight(1f), "More", onClick = { showInputs = true }) {
-                Box(Modifier.size(46.dp).clip(RoundedCornerShape(15.dp)).background(Panel), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.Apps, "More inputs", tint = Color.White)
-                }
+            Tile(Modifier.weight(1f), Panel, onClick = { showApps = true }) {
+                Icon(Icons.Default.Apps, "More apps", tint = Color.White)
             }
         }
-        Text("Long-press an input to say what's plugged in.", color = Dim, fontSize = 11.sp, modifier = Modifier.padding(start = 4.dp, top = 8.dp))
+
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            (1..4).forEach { i ->
+                Tile(Modifier.weight(1f), Panel, onClick = { tick(); vm.input(i) }, onLong = { editInput = i }) {
+                    InputContent(inputs[i] ?: defaultInput(i))
+                }
+            }
+            Tile(Modifier.weight(1f), Panel, onClick = { showInputs = true }) {
+                Icon(Icons.Default.Apps, "More inputs", tint = Color.White)
+            }
+        }
         Spacer(Modifier.height(24.dp))
     }
 
     if (showPicker) TvPickerSheet(
-        tvs, current, conn, scanning,
+        found, current, scanning,
         onSelect = { vm.select(it); showPicker = false },
-        onRemove = { vm.remove(it) },
         onScan = { vm.scan() },
         onAddIp = { showAddIp = true },
         onDemo = { vm.addDemo(); showPicker = false },
@@ -146,43 +147,33 @@ fun RemoteApp(vm: RemoteViewModel) {
         onDismiss = { showAddIp = false }
     )
     if (showApps) AppsSheet(onPick = { vm.launch(it); showApps = false }, onDismiss = { showApps = false })
-    if (showInputs) InputsSheet(hdmi, onPick = { vm.input(it); showInputs = false }, onLong = { editHdmi = it }, onDismiss = { showInputs = false })
+    if (showInputs) InputsSheet(inputs, onPick = { vm.input(it); showInputs = false }, onLong = { editInput = it }, onDismiss = { showInputs = false })
+    if (showChannels) ChannelsSheet(onDigit = { vm.text(it) }, send = send) { showChannels = false }
     if (showSettings) SettingsSheet(settings, vm::setSettings) { showSettings = false }
-    if (showInfo) TvInfoDialog(current, conn) { showInfo = false }
+    if (showInfo) TvInfoDialog(current) { showInfo = false }
     if (showKeyboard) KeyboardDialog(onSend = { vm.text(it) }, onEnter = { send(Key.OK) }) { showKeyboard = false }
-    editHdmi?.let { i ->
-        HdmiTypeDialog(i, hdmi[i] ?: HdmiDevice.GENERIC, onPick = { vm.setHdmiDevice(i, it); editHdmi = null }) { editHdmi = null }
+    editInput?.let { i ->
+        InputEditDialog(i, inputs[i] ?: defaultInput(i), onSave = { vm.setInputConfig(i, it); editInput = null }) { editInput = null }
     }
 }
 
 @Composable
-private fun TopBar(tv: Tv?, conn: ConnState, onPower: () -> Unit, onPick: () -> Unit, onInfo: () -> Unit, onSettings: () -> Unit) {
+private fun TopBar(tv: Tv?, onPower: () -> Unit, onPick: () -> Unit, onInfo: () -> Unit, onSettings: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
-    val (dot, status) = when (conn) {
-        ConnState.Idle -> Dim to "No TV selected"
-        ConnState.Connecting -> Warn to "Connecting…"
-        is ConnState.Connected -> Good to conn.note
-        is ConnState.Failed -> Danger to conn.reason
-    }
     Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onPower, modifier = Modifier.size(46.dp).background(Panel, CircleShape)) {
             Icon(Icons.Default.PowerSettingsNew, "Power", tint = Danger)
         }
-        Column(
-            Modifier.weight(1f).padding(horizontal = 8.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = onPick).padding(vertical = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+        Row(
+            Modifier.weight(1f).padding(horizontal = 8.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = onPick).padding(vertical = 12.dp),
+            horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(8.dp).background(dot, CircleShape))
-                Spacer(Modifier.width(8.dp))
-                Text(tv?.name ?: "Add a TV", fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                Icon(Icons.Default.ArrowDropDown, "Switch TV", tint = Dim)
-            }
-            Text(status, color = Dim, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(tv?.name ?: "Add a TV", color = Color.White, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            Icon(Icons.Default.ArrowDropDown, "Switch TV", tint = Color.White)
         }
         Box {
             IconButton(onClick = { menu = true }, modifier = Modifier.size(46.dp).background(Panel, CircleShape)) {
-                Icon(Icons.Default.MoreVert, "Menu")
+                Icon(Icons.Default.MoreVert, "Menu", tint = Color.White)
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text("TV settings") }, leadingIcon = { Icon(Icons.Default.Tv, null) }, onClick = { menu = false; onInfo() })
@@ -216,60 +207,45 @@ private fun ModeToggle(mode: ControlMode, onSelect: (ControlMode) -> Unit) {
 }
 
 @Composable
-private fun RoundAction(icon: ImageVector, label: String, onClick: () -> Unit) {
-    RepeatBox(Modifier.size(58.dp).clip(CircleShape).background(Panel), repeat = false, onPress = onClick) { p ->
-        Icon(icon, label, tint = if (p) Accent else Color.White)
+private fun KeyBtn(modifier: Modifier, icon: ImageVector, label: String, onClick: () -> Unit) {
+    RepeatBox(modifier.clip(RoundedCornerShape(22.dp)).background(Panel), repeat = false, onPress = onClick) { p ->
+        Icon(icon, label, tint = if (p) Accent else Color.White, modifier = Modifier.size(26.dp))
     }
 }
 
+/** Small rectangular launcher tile. */
 @Composable
-fun Tile(modifier: Modifier, label: String, onClick: () -> Unit, onLong: (() -> Unit)? = null, icon: @Composable () -> Unit) {
+fun Tile(
+    modifier: Modifier, color: Color, height: Dp = 42.dp,
+    onClick: () -> Unit, onLong: (() -> Unit)? = null,
+    content: @Composable BoxScope.() -> Unit
+) {
     val click by rememberUpdatedState(onClick)
     val long by rememberUpdatedState(onLong)
-    Column(
-        modifier.pointerInput(Unit) {
-            detectTapGestures(onTap = { click() }, onLongPress = { long?.invoke() })
-        },
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        icon()
-        Text(label, color = Dim, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-    }
+    Box(
+        modifier
+            .height(height)
+            .clip(RoundedCornerShape(11.dp))
+            .background(color)
+            .pointerInput(Unit) { detectTapGestures(onTap = { click() }, onLongPress = { long?.invoke() }) },
+        contentAlignment = Alignment.Center,
+        content = content
+    )
 }
 
-fun deviceIcon(d: HdmiDevice): ImageVector = when (d) {
-    HdmiDevice.GENERIC -> Icons.Default.SettingsInputHdmi
-    HdmiDevice.PS5, HdmiDevice.XBOX -> Icons.Default.SportsEsports
-    HdmiDevice.SWITCH -> Icons.Default.VideogameAsset
-    HdmiDevice.APPLE_TV, HdmiDevice.STREAMER -> Icons.Default.Cast
-    HdmiDevice.PC -> Icons.Default.Computer
-    HdmiDevice.CABLE -> Icons.Default.LiveTv
-}
-
-fun deviceColor(d: HdmiDevice): Color = when (d) {
-    HdmiDevice.GENERIC -> Panel
-    HdmiDevice.PS5 -> Color(0xFF2D6BFF)
-    HdmiDevice.XBOX -> Color(0xFF107C10)
-    HdmiDevice.SWITCH -> Color(0xFFE60012)
-    HdmiDevice.APPLE_TV -> Color(0xFF555B66)
-    HdmiDevice.PC -> Color(0xFF6B4DE6)
-    HdmiDevice.CABLE -> Color(0xFFB8860B)
-    HdmiDevice.STREAMER -> Color(0xFF2A8C82)
-}
-
-/** 1..4 = HDMI, 5 = tuner, 6 = AV */
 @Composable
-fun InputTile(modifier: Modifier, index: Int, device: HdmiDevice, onClick: () -> Unit, onLong: (() -> Unit)? = null) {
-    val label = when (index) {
-        in 1..4 -> if (device == HdmiDevice.GENERIC) "HDMI $index" else device.label
-        5 -> "Tuner"
-        else -> "AV"
+fun AppContent(app: AppEntry, showName: Boolean) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        if (app.icon != null) Icon(painterResource(app.icon), app.name, tint = Color.White, modifier = Modifier.size(22.dp))
+        else Text(app.name.first().toString() + if (app.name.endsWith("+")) "+" else "", color = Color.White, fontSize = 18.sp)
+        if (showName) Text(app.name, color = Color.White, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
-    val icon = when (index) { 5 -> Icons.Default.LiveTv; 6 -> Icons.Default.Cable; else -> deviceIcon(device) }
-    val color = if (index in 1..4) deviceColor(device) else Panel
-    Tile(modifier, label, onClick, onLong) {
-        Box(Modifier.size(46.dp).clip(RoundedCornerShape(15.dp)).background(color), contentAlignment = Alignment.Center) {
-            Icon(icon, label, tint = Color.White)
-        }
+}
+
+@Composable
+fun InputContent(c: InputConfig) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        InputIconView(InputIcons.get(c.iconId), 20.dp)
+        Text(c.name, color = Color.White, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

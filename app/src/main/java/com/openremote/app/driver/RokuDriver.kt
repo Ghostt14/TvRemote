@@ -65,7 +65,7 @@ class RokuDriver(override var tv: Tv) : BaseDriver() {
         Key.OK -> "Select"; Key.BACK -> "Back"; Key.HOME -> "Home"
         Key.MUTE -> "VolumeMute"; Key.VOL_UP -> "VolumeUp"; Key.VOL_DOWN -> "VolumeDown"
         Key.CH_UP -> "ChannelUp"; Key.CH_DOWN -> "ChannelDown"
-        Key.POWER -> "Power"; Key.MIC -> "Search"; Key.MENU -> "Info"
+        Key.POWER -> "Power"; Key.MIC -> "Search"; Key.MENU -> "Info"; Key.PREV -> "Rev"; Key.PLAY_PAUSE -> "Play"; Key.NEXT -> "Fwd"
     }
 
     override fun key(key: Key) = enqueue { http("POST", "/keypress/${ecp(key)}", 800) }

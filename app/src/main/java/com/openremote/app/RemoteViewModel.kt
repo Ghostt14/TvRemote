@@ -19,6 +19,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -41,6 +42,8 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
     val icons = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
     val pin = MutableStateFlow<PinRequest?>(null)
     val toast = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    /** TV volume 0-100: real when the TV reports it, otherwise a running estimate from our presses. */
+    val volume = MutableStateFlow(30)
 
     private var driver: TvDriver? = null
     private var loop: Job? = null
@@ -65,6 +68,7 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
         apps.value = emptyList(); icons.value = emptyMap(); pin.value = null; lastFail = null
         val d = DriverFactory.create(tv, getApplication<Application>(), store)
         d.notify = { toast.tryEmit(it) }
+        d.onVolume = { volume.value = it.coerceIn(0, 100) }
         driver = d
         loop = viewModelScope.launch {
             while (isActive) {
@@ -140,7 +144,18 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
             val mac = current.value?.mac.orEmpty()
             if (mac.isNotBlank()) viewModelScope.launch(Dispatchers.IO) { Wol.send(mac) }
         }
+        if (k == Key.VOL_UP) volume.value = minOf(100, volume.value + 1)
+        if (k == Key.VOL_DOWN) volume.value = maxOf(0, volume.value - 1)
         driver?.key(k)
+    }
+
+    /** Slider: jump to an absolute volume by sending the right number of up/down presses. */
+    fun setVolume(target: Int) {
+        val t = target.coerceIn(0, 100)
+        val diff = t - volume.value
+        volume.value = t
+        val k = if (diff > 0) Key.VOL_UP else Key.VOL_DOWN
+        repeat(kotlin.math.abs(diff)) { driver?.key(k) }
     }
 
     fun input(i: Int) { driver?.setInput(i) }
@@ -149,16 +164,18 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
         if (driver?.launch(app) != true) toast.tryEmit("${app.name} can't be opened on this TV")
     }
 
-    /** Scans repeatedly while the finder is open, adding TVs as they appear. */
+    /** Scans repeatedly while the finder is open; each TV appears the moment it answers. */
     fun startScan() {
         if (scanJob?.isActive == true) return
         found.value = emptyList()
         scanJob = viewModelScope.launch {
             while (isActive) {
                 scanning.value = true
-                val result = Discovery.scan(getApplication<Application>())
-                val known = found.value.map { it.id }.toSet()
-                found.value = found.value + result.filter { it.id !in known }
+                Discovery.scan(getApplication<Application>()) { tv ->
+                    found.update { list ->
+                        (list.filter { it.ip != tv.ip } + tv).sortedBy { it.ip.substringAfterLast('.').toIntOrNull() ?: 0 }
+                    }
+                }
                 scanning.value = false
                 delay(1200)
             }

@@ -145,6 +145,12 @@ class AndroidTvDriver(override var tv: Tv, ctx: Context, private val store: TvSt
                                 if (g == gen) ready = true
                                 done.complete(true)
                             }
+                            m.has(50) -> {
+                                val sv = m.sub(50)
+                                val max = sv?.long(6) ?: 0L
+                                val lvl = sv?.long(7) ?: 0L
+                                if (max > 0) onVolume((lvl * 100 / max).toInt())
+                            }
                             m.has(8) -> {
                                 val v = m.sub(8)?.long(1) ?: 0L
                                 send(remoteMsg { msg(9, Pb().varint(1, v)) })
@@ -169,7 +175,7 @@ class AndroidTvDriver(override var tv: Tv, ctx: Context, private val store: TvSt
     private fun code(k: Key) = when (k) {
         Key.UP -> 19; Key.DOWN -> 20; Key.LEFT -> 21; Key.RIGHT -> 22; Key.OK -> 23
         Key.BACK -> 4; Key.HOME -> 3; Key.MUTE -> 164; Key.VOL_UP -> 24; Key.VOL_DOWN -> 25
-        Key.CH_UP -> 166; Key.CH_DOWN -> 167; Key.POWER -> 26; Key.MIC -> 231; Key.MENU -> 82
+        Key.CH_UP -> 166; Key.CH_DOWN -> 167; Key.POWER -> 26; Key.MIC -> 231; Key.MENU -> 82; Key.PREV -> 88; Key.PLAY_PAUSE -> 85; Key.NEXT -> 87
     }
 
     override fun key(key: Key) {

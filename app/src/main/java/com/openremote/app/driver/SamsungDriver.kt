@@ -82,7 +82,7 @@ class SamsungDriver(override var tv: Tv, private val store: TvStore) : BaseDrive
         Key.UP -> "KEY_UP"; Key.DOWN -> "KEY_DOWN"; Key.LEFT -> "KEY_LEFT"; Key.RIGHT -> "KEY_RIGHT"
         Key.OK -> "KEY_ENTER"; Key.BACK -> "KEY_RETURN"; Key.HOME -> "KEY_HOME"; Key.MUTE -> "KEY_MUTE"
         Key.VOL_UP -> "KEY_VOLUP"; Key.VOL_DOWN -> "KEY_VOLDOWN"; Key.CH_UP -> "KEY_CHUP"; Key.CH_DOWN -> "KEY_CHDOWN"
-        Key.POWER -> "KEY_POWER"; Key.MIC -> "KEY_BT_VOICE"; Key.MENU -> "KEY_MENU"
+        Key.POWER -> "KEY_POWER"; Key.MIC -> "KEY_BT_VOICE"; Key.MENU -> "KEY_MENU"; Key.PREV -> "KEY_REWIND"; Key.PLAY_PAUSE -> "KEY_PLAY"; Key.NEXT -> "KEY_FF"
     }
 
     private fun sendKey(c: String) {
@@ -91,7 +91,11 @@ class SamsungDriver(override var tv: Tv, private val store: TvStore) : BaseDrive
         )
     }
 
-    override fun key(key: Key) = sendKey(code(key))
+    private var playing = false
+    override fun key(key: Key) {
+        if (key == Key.PLAY_PAUSE) { playing = !playing; sendKey(if (playing) "KEY_PLAY" else "KEY_PAUSE") }
+        else sendKey(code(key))
+    }
 
     override suspend fun listApps(): List<TvApp> = withContext(Dispatchers.IO) {
         val wait = CompletableDeferred<JSONArray?>()

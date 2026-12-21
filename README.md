@@ -24,7 +24,7 @@ A free, open-source universal TV remote for Android. One app, any TV on your Wi-
 | UI (top bar, D-pad / trackpad / gyro, VOL⇄CH sliding panel, real installed apps, inputs, keyboard, channels, TV info, settings) | Working |
 | Network discovery, remembers last TV, auto-reconnect | Working |
 | Roku | Full control, no pairing, real app list with icons |
-| Fire TV | Pair once with the 4-digit code (Amazon's local remote service). Keys, real apps with icons, typing. Volume/mute need ADB debugging on the TV (that service has no volume command). *Untested on hardware.* |
+| Fire TV | Pair once with the 4-digit code (Amazon's local remote service). Keys, real apps with icons, typing. Volume, mute and channels use Fire's own fast commands on TVs with Fire TV built in; sticks fall back to ADB debugging. *Untested on hardware.* |
 | Android TV / Google TV (Sony, Philips, TCL…) | Pair once with the 6-character code. Keys, volume, launching well-known apps (this protocol can't list apps). *Untested on hardware.* |
 | Samsung (Tizen) | Tap "Allow" once. Keys, real app list, typing. *Untested on hardware.* |
 | LG webOS | Experimental (unsigned pairing). *Untested.* |

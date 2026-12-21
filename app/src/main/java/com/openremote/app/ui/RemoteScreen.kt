@@ -46,12 +46,14 @@ fun RemoteApp(vm: RemoteViewModel) {
     val apps by vm.apps.collectAsStateWithLifecycle()
     val icons by vm.icons.collectAsStateWithLifecycle()
     val pin by vm.pin.collectAsStateWithLifecycle()
+    val volume by vm.volume.collectAsStateWithLifecycle()
 
     val ctx = LocalContext.current
     val haptic = LocalHapticFeedback.current
 
     var mode by rememberSaveable { mutableStateOf(ControlMode.DPAD) }
     var channelMode by rememberSaveable { mutableStateOf(false) }
+    var playing by remember { mutableStateOf(true) }
 
     var showPicker by remember { mutableStateOf(false) }
     var showApps by remember { mutableStateOf(false) }
@@ -74,10 +76,10 @@ fun RemoteApp(vm: RemoteViewModel) {
     // The finder scans only while it is open; once a TV is picked there's no reason to keep looking.
     LaunchedEffect(showPicker) { if (showPicker) vm.startScan() else vm.stopScan() }
 
+    Box(Modifier.fillMaxSize().background(Bg)) {
     Column(
         Modifier
             .fillMaxSize()
-            .background(Bg)
             .systemBarsPadding()
             .padding(horizontal = 16.dp)
             .verticalScroll(rememberScrollState())
@@ -95,25 +97,32 @@ fun RemoteApp(vm: RemoteViewModel) {
         PadArea(mode, settings, send, tick)
         Spacer(Modifier.height(14.dp))
 
-        Row(Modifier.fillMaxWidth().height(150.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Rocker(Modifier.width(84.dp).fillMaxHeight(), channelMode, { channelMode = it }, settings, send, tick)
-            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth().height(170.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Rocker(Modifier.width(72.dp).fillMaxHeight(), channelMode, { channelMode = it }, settings, volume, { vm.setVolume(it) }, send, tick)
+            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     KeyBtn(Modifier.weight(1f).fillMaxHeight(), Icons.AutoMirrored.Filled.ArrowBack, "Back") { tick(); send(Key.BACK) }
                     KeyBtn(Modifier.weight(1f).fillMaxHeight(), Icons.Default.Home, "Home") { tick(); send(Key.HOME) }
                     KeyBtn(Modifier.weight(1f).fillMaxHeight(), Icons.Default.Mic, "Voice assistant") { tick(); send(Key.MIC) }
                 }
-                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     KeyBtn(Modifier.weight(1f).fillMaxHeight(), Icons.Default.Menu, "Menu") { tick(); send(Key.MENU) }
                     KeyBtn(Modifier.weight(1f).fillMaxHeight(), Icons.Default.Keyboard, "Keyboard") { showKeyboard = true }
                     KeyBtn(Modifier.weight(1f).fillMaxHeight(), Icons.AutoMirrored.Filled.VolumeOff, "Mute") { tick(); send(Key.MUTE) }
+                }
+                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    KeyBtn(Modifier.weight(1f).fillMaxHeight(), Icons.Default.SkipPrevious, "Previous") { tick(); send(Key.PREV) }
+                    KeyBtn(Modifier.weight(1f).fillMaxHeight(), if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Play / pause") {
+                        tick(); playing = !playing; send(Key.PLAY_PAUSE)
+                    }
+                    KeyBtn(Modifier.weight(1f).fillMaxHeight(), Icons.Default.SkipNext, "Next") { tick(); send(Key.NEXT) }
                 }
             }
         }
 
         if (apps.isNotEmpty()) {
             Spacer(Modifier.height(34.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 apps.take(4).forEach { app ->
                     AppTile(Modifier.weight(1f), app, icons[app.id], false) { tick(); vm.launch(app) }
                 }
@@ -124,8 +133,8 @@ fun RemoteApp(vm: RemoteViewModel) {
             }
         }
 
-        Spacer(Modifier.height(14.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Spacer(Modifier.height(30.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             (1..4).forEach { i ->
                 Tile(Modifier.weight(1f), Panel, onClick = { tick(); vm.input(i) }, onLong = { editInput = i }) {
                     InputContent(inputs[i] ?: defaultInput(i))
@@ -160,12 +169,13 @@ fun RemoteApp(vm: RemoteViewModel) {
     editInput?.let { i ->
         InputEditDialog(i, inputs[i] ?: defaultInput(i), onSave = { vm.setInputConfig(i, it); editInput = null }) { editInput = null }
     }
+    }
 }
 
 @Composable
 private fun TopBar(tv: Tv?, onPower: () -> Unit, onPick: () -> Unit, onInfo: () -> Unit, onSettings: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onPower, modifier = Modifier.size(46.dp).background(Panel, CircleShape)) {
             Icon(Icons.Default.PowerSettingsNew, "Power", tint = Danger)
         }
@@ -218,8 +228,8 @@ private fun ModeToggle(mode: ControlMode, onSelect: (ControlMode) -> Unit) {
 
 @Composable
 private fun KeyBtn(modifier: Modifier, icon: ImageVector, label: String, onClick: () -> Unit) {
-    RepeatBox(modifier.clip(RoundedCornerShape(22.dp)).background(Panel), repeat = false, onPress = onClick) { p ->
-        Icon(icon, label, tint = if (p) Accent else Color.White, modifier = Modifier.size(26.dp))
+    RepeatBox(modifier.clip(RoundedCornerShape(16.dp)).background(Panel), repeat = false, onPress = onClick) { p ->
+        Icon(icon, label, tint = if (p) Accent else Color.White, modifier = Modifier.size(22.dp))
     }
 }
 
@@ -235,7 +245,7 @@ fun Tile(
     Box(
         modifier
             .height(height)
-            .clip(RoundedCornerShape(11.dp))
+            .clip(RoundedCornerShape(6.dp))
             .background(color)
             .pointerInput(Unit) { detectTapGestures(onTap = { click() }, onLongPress = { long?.invoke() }) },
         contentAlignment = Alignment.Center,

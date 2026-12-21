@@ -24,7 +24,7 @@ data class Tv(
 
 enum class Key {
     UP, DOWN, LEFT, RIGHT, OK, BACK, HOME, MUTE,
-    VOL_UP, VOL_DOWN, CH_UP, CH_DOWN, POWER, MIC, MENU
+    VOL_UP, VOL_DOWN, CH_UP, CH_DOWN, POWER, MIC, MENU, PREV, PLAY_PAUSE, NEXT
 }
 
 enum class ControlMode { DPAD, TRACKPAD, GYRO }

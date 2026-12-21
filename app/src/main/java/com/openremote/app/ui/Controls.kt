@@ -11,6 +11,8 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
@@ -89,10 +91,10 @@ fun RepeatBox(
     ) { content(pressed) }
 }
 
-private fun dpadRegion(x: Float, y: Float, w: Float, h: Float): Key {
+private fun dpadRegion(x: Float, y: Float, w: Float, h: Float, half: Float): Key {
     val dx = x - w / 2f
     val dy = y - h / 2f
-    if (kotlin.math.sqrt(dx * dx + dy * dy) <= minOf(w, h) * 0.22f) return Key.OK
+    if (abs(dx) <= half && abs(dy) <= half) return Key.OK
     return if (abs(dx) / w > abs(dy) / h) { if (dx > 0) Key.RIGHT else Key.LEFT } else { if (dy > 0) Key.DOWN else Key.UP }
 }
 
@@ -112,8 +114,9 @@ fun DPad(width: androidx.compose.ui.unit.Dp, send: (Key) -> Unit, tick: () -> Un
             .pointerInput(Unit) {
                 val w = this.size.width.toFloat()
                 val h = this.size.height.toFloat()
+                val okHalf = 26.dp.toPx()
                 detectTapGestures(onPress = { pos ->
-                    val k = dpadRegion(pos.x, pos.y, w, h)
+                    val k = dpadRegion(pos.x, pos.y, w, h, okHalf)
                     pressed = k
                     curTick(); curSend(k)
                     val job = if (k != Key.OK) scope.launch {
@@ -140,13 +143,16 @@ fun DPad(width: androidx.compose.ui.unit.Dp, send: (Key) -> Unit, tick: () -> Un
                 }
                 drawPath(path, Panel2)
             }
-            val rr = 0.22f * minOf(w, h)
+            val hf = 26.dp.toPx()
             for (corner in listOf(tl, tr, bl, br)) {
-                val v = corner - c
-                val d = v / v.getDistance()
-                drawLine(Panel2, c + d * rr, corner, strokeWidth = 2.dp.toPx())
+                val sx = if (corner.x > c.x) 1f else -1f
+                val sy = if (corner.y > c.y) 1f else -1f
+                drawLine(Panel2, Offset(c.x + sx * hf, c.y + sy * hf), corner, strokeWidth = 2.dp.toPx())
             }
-            drawCircle(if (pressed == Key.OK) Panel2 else Accent, radius = rr, center = c)
+            drawRoundRect(
+                if (pressed == Key.OK) Panel2 else Accent,
+                topLeft = Offset(c.x - hf, c.y - hf), size = Size(2 * hf, 2 * hf), cornerRadius = CornerRadius(12.dp.toPx())
+            )
         }
         val arrow = Modifier.size(36.dp)
         Icon(Icons.Default.KeyboardArrowUp, "Up", tint = Color.White, modifier = Modifier.align(Alignment.TopCenter).padding(top = 14.dp).then(arrow))
@@ -277,53 +283,33 @@ fun GyroPad(modifier: Modifier, sens: Float, send: (Key) -> Unit, tick: () -> Un
 }
 
 /**
- * "Slider mode" for volume: the whole panel is the slider. A white slit follows your finger and every step
- * fires one up/down press; it glides back to the middle on release (we can't read the real level).
+ * "Slider mode" for volume: the whole panel is the slider and shows the TV's volume as a big number.
+ * Touching or dragging sets that level directly (sent as the right number of up/down presses).
  */
 @Composable
-fun VolumeSlider(modifier: Modifier, send: (Key) -> Unit, tick: () -> Unit) {
-    var pos by remember { mutableFloatStateOf(0.5f) }
-    var dragging by remember { mutableStateOf(false) }
+fun VolumeSlider(modifier: Modifier, level: Int, onSet: (Int) -> Unit) {
     var h by remember { mutableIntStateOf(1) }
-    val shown by animateFloatAsState(if (dragging) pos else 0.5f, if (dragging) snap<Float>() else spring<Float>(), label = "vol")
+    val curSet by rememberUpdatedState(onSet)
     Box(
         modifier
             .onSizeChanged { h = it.height.coerceAtLeast(1) }
             .pointerInput(Unit) {
-                val steps = 22
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     down.consume()
-                    dragging = true
-                    pos = 0.5f
-                    var last = steps / 2
+                    curSet((100 * (1f - down.position.y / h)).roundToInt().coerceIn(0, 100))
                     while (true) {
                         val ev = awaitPointerEvent()
                         val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                         if (!ch.pressed) break
-                        val dy = ch.positionChange().y
-                        if (dy != 0f) {
-                            ch.consume()
-                            pos = (pos - dy / h).coerceIn(0f, 1f)
-                            val s = (pos * steps).toInt()
-                            while (last < s) { last++; send(Key.VOL_UP); tick() }
-                            while (last > s) { last--; send(Key.VOL_DOWN); tick() }
-                        }
+                        ch.consume()
+                        curSet((100 * (1f - ch.position.y / h)).roundToInt().coerceIn(0, 100))
                     }
-                    dragging = false
                 }
             }
     ) {
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(shown.coerceIn(0.01f, 1f)).background(Accent.copy(alpha = 0.28f)))
-        Box(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .offset { IntOffset(0, -(shown * (h - 24)).roundToInt() - 10) }
-                .fillMaxWidth(0.55f)
-                .height(4.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(Color.White)
-        )
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight((level / 100f).coerceIn(0.01f, 1f)).background(Accent.copy(alpha = 0.30f)))
+        Text("$level", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
     }
 }
 
@@ -346,7 +332,7 @@ private fun UpDown(upKey: Key, downKey: Key, send: (Key) -> Unit, tick: () -> Un
 @Composable
 fun PadArea(mode: ControlMode, settings: Settings, send: (Key) -> Unit, tick: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth().height(250.dp), contentAlignment = Alignment.Center) {
-        val w = maxWidth.coerceAtMost(280.dp)
+        val w = maxWidth.coerceAtMost(220.dp)
         when (mode) {
             ControlMode.DPAD -> DPad(w, send, tick)
             ControlMode.TRACKPAD -> TrackPad(Modifier.width(w).height(190.dp), settings.trackpadSens, send, tick)
@@ -365,6 +351,8 @@ fun Rocker(
     channelMode: Boolean,
     onChannelMode: (Boolean) -> Unit,
     settings: Settings,
+    volume: Int,
+    onVolume: (Int) -> Unit,
     send: (Key) -> Unit,
     tick: () -> Unit
 ) {
@@ -410,7 +398,7 @@ fun Rocker(
                     alpha = 1f - p
                 }
             ) {
-                if (settings.volumeSlider) VolumeSlider(Modifier.fillMaxSize(), send, tick)
+                if (settings.volumeSlider) VolumeSlider(Modifier.fillMaxSize(), volume, onVolume)
                 else UpDown(Key.VOL_UP, Key.VOL_DOWN, send, tick)
             }
             Box(

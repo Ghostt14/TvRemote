@@ -117,7 +117,19 @@ class LgDriver(override var tv: Tv, private val store: TvStore) : BaseDriver() {
         ConnState.Connected("LG")
     }
 
-    override suspend fun ping(): Boolean = ready && ws != null
+    private var lgPlaying = false
+
+    override suspend fun ping(): Boolean {
+        if (!ready || ws == null) return false
+        try {
+            val p = request("ssap://audio/getVolume")?.optJSONObject("payload")
+            val v = p?.optInt("volume", -1) ?: -1
+            val nested = p?.optJSONObject("volumeStatus")?.optInt("volume", -1) ?: -1
+            val vol = if (v >= 0) v else nested
+            if (vol >= 0) onVolume(vol)
+        } catch (_: Exception) { }
+        return ready
+    }
 
     override suspend fun fetchInfo(): Tv = withContext(Dispatchers.IO) {
         try {
@@ -142,6 +154,9 @@ class LgDriver(override var tv: Tv, private val store: TvStore) : BaseDriver() {
             Key.CH_DOWN -> fire("ssap://tv/channelDown")
             Key.POWER -> fire("ssap://system/turnOff")
             Key.MENU -> button("MENU")
+            Key.PREV -> fire("ssap://media.controls/rewind")
+            Key.NEXT -> fire("ssap://media.controls/fastForward")
+            Key.PLAY_PAUSE -> { lgPlaying = !lgPlaying; fire(if (lgPlaying) "ssap://media.controls/play" else "ssap://media.controls/pause") }
             Key.MIC -> notify("This TV has no voice assistant key we can reach")
         }
     }

@@ -14,6 +14,8 @@ interface TvDriver {
     var tv: Tv
     /** Called by a driver to say something to the user (shown as a short toast). */
     var notify: (String) -> Unit
+    /** Called when the TV tells us its real volume (0-100). */
+    var onVolume: (Int) -> Unit
     suspend fun connect(): ConnState
     suspend fun ping(): Boolean
     suspend fun fetchInfo(): Tv
@@ -33,6 +35,7 @@ interface TvDriver {
 
 abstract class BaseDriver : TvDriver {
     override var notify: (String) -> Unit = { }
+    override var onVolume: (Int) -> Unit = { }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val queue = Channel<suspend () -> Unit>(Channel.UNLIMITED)

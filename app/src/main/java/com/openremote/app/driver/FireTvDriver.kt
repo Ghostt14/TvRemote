@@ -15,6 +15,7 @@ import org.json.JSONObject
 import java.io.File
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Fire TV through the same local HTTPS service Amazon's own phone app uses (port 8080).
@@ -154,6 +155,28 @@ class FireTvDriver(override var tv: Tv, private val ctx: Context, private val st
 
     private fun post(path: String) { enqueue { call("POST", path) } }
 
+    // Volume/channel/mute: Fire TV smart TVs accept these on the fast HTTPS service; sticks don't, so we fall back to ADB.
+    private val restOk = ConcurrentHashMap<String, Boolean>()
+
+    private fun vol(action: String, adbCode: Int) {
+        if (restOk[action] == false) { adbKeys.trySend(adbCode); return }
+        enqueue {
+            val r = call("POST", "/v1/FireTV?action=$action")
+            if (r != null && r.code in 200..299) restOk[action] = true
+            else if (restOk[action] != true) { restOk[action] = false; adbKeys.trySend(adbCode) }
+        }
+    }
+
+    private fun scan(direction: String) {
+        enqueue {
+            for (a in listOf("keyDown", "keyUp")) {
+                call("POST", "/v1/media?action=scan",
+                    JSONObject().put("direction", direction).put("keyAction", JSONObject().put("keyActionType", a)).toString())
+                if (a == "keyDown") delay(120)
+            }
+        }
+    }
+
     override fun key(key: Key) {
         when (key) {
             Key.UP -> post("/v1/FireTV?action=dpad_up")
@@ -164,11 +187,14 @@ class FireTvDriver(override var tv: Tv, private val ctx: Context, private val st
             Key.BACK -> post("/v1/FireTV?action=back")
             Key.HOME -> post("/v1/FireTV?action=home")
             Key.POWER -> if (ready) post("/v1/FireTV?action=power") else enqueue { wake() }
-            Key.VOL_UP -> adbKeys.trySend(24)
-            Key.VOL_DOWN -> adbKeys.trySend(25)
-            Key.MUTE -> adbKeys.trySend(164)
-            Key.CH_UP -> adbKeys.trySend(166)
-            Key.CH_DOWN -> adbKeys.trySend(167)
+            Key.VOL_UP -> vol("volume_up", 24)
+            Key.VOL_DOWN -> vol("volume_down", 25)
+            Key.MUTE -> vol("mute", 164)
+            Key.CH_UP -> vol("channel_up", 166)
+            Key.CH_DOWN -> vol("channel_down", 167)
+            Key.PLAY_PAUSE -> post("/v1/media?action=play")
+            Key.PREV -> scan("back")
+            Key.NEXT -> scan("forward")
             Key.MENU -> post("/v1/FireTV?action=menu")
             Key.MIC -> adbKeys.trySend(231)
         }

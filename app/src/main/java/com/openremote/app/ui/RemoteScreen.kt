@@ -6,6 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,6 +49,8 @@ fun RemoteApp(vm: RemoteViewModel) {
     val icons by vm.icons.collectAsStateWithLifecycle()
     val pin by vm.pin.collectAsStateWithLifecycle()
     val volume by vm.volume.collectAsStateWithLifecycle()
+    val pinnedApps by vm.pinnedApps.collectAsStateWithLifecycle()
+    val pinnedInputs by vm.pinnedInputs.collectAsStateWithLifecycle()
 
     val ctx = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -120,28 +124,20 @@ fun RemoteApp(vm: RemoteViewModel) {
             }
         }
 
-        if (apps.isNotEmpty()) {
-            Spacer(Modifier.height(34.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                apps.take(4).forEach { app ->
-                    AppTile(Modifier.weight(1f), app, icons[app.id], false) { tick(); vm.launch(app) }
-                }
-                repeat(4 - minOf(4, apps.size)) { Spacer(Modifier.weight(1f)) }
-                Tile(Modifier.weight(1f), Panel, onClick = { showApps = true }) {
-                    Icon(Icons.Default.Apps, "More apps", tint = Color.White)
-                }
+        // Pinned items come first; the rest follow and can be reached by scrolling the row sideways.
+        val rowApps = pinnedApps.mapNotNull { id -> apps.firstOrNull { it.id == id } } + apps.filter { it.id !in pinnedApps }
+        if (rowApps.isNotEmpty()) {
+            Spacer(Modifier.height(30.dp))
+            ScrollRow(rowApps, { it.id }, { showApps = true }) { app, m ->
+                AppTile(m, app, icons[app.id], false) { tick(); vm.launch(app) }
             }
         }
 
-        Spacer(Modifier.height(30.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            (1..4).forEach { i ->
-                Tile(Modifier.weight(1f), Panel, onClick = { tick(); vm.input(i) }, onLong = { editInput = i }) {
-                    InputContent(inputs[i] ?: defaultInput(i))
-                }
-            }
-            Tile(Modifier.weight(1f), Panel, onClick = { showInputs = true }) {
-                Icon(Icons.Default.Apps, "More inputs", tint = Color.White)
+        Spacer(Modifier.height(18.dp))
+        val rowInputs = pinnedInputs + (1..6).filter { it !in pinnedInputs }
+        ScrollRow(rowInputs, { it }, { showInputs = true }) { i, m ->
+            Tile(m, Panel, height = 52.dp, onClick = { tick(); vm.input(i) }, onLong = { editInput = i }) {
+                InputContent(inputs[i] ?: defaultInput(i))
             }
         }
         Spacer(Modifier.height(24.dp))
@@ -158,11 +154,11 @@ fun RemoteApp(vm: RemoteViewModel) {
         onAdd = { ip, brand -> vm.addManual(ip, brand); showAddIp = false; showPicker = false },
         onDismiss = { showAddIp = false }
     )
-    if (showApps) AppsSheet(apps, icons, onPick = { vm.launch(it); showApps = false }, onDismiss = { showApps = false })
+    if (showApps) AppsSheet(apps, icons, pinnedApps, onPick = { vm.launch(it); showApps = false }, onTogglePin = { vm.togglePinApp(it) }, onDismiss = { showApps = false })
     pin?.let { req ->
         PinDialog(req, onSubmit = { vm.submitPin(it) }, onResend = { vm.resendPin() }, onDismiss = { vm.dismissPin() })
     }
-    if (showInputs) InputsSheet(inputs, onPick = { vm.input(it); showInputs = false }, onLong = { editInput = it }, onDismiss = { showInputs = false })
+    if (showInputs) InputsSheet(inputs, pinnedInputs, onPick = { vm.input(it); showInputs = false }, onLong = { editInput = it }, onTogglePin = { vm.togglePinInput(it) }, onDismiss = { showInputs = false })
     if (showSettings) SettingsSheet(settings, vm::setSettings) { showSettings = false }
     if (showInfo) TvInfoDialog(current) { showInfo = false }
     if (showKeyboard) KeyboardDialog(onSend = { vm.text(it) }) { showKeyboard = false }
@@ -257,14 +253,14 @@ private val fallbackColors = listOf(0xFF3B5BDB, 0xFF0CA678, 0xFFE8590C, 0xFF9C36
 
 /** A small rectangle for an installed app: its real icon if the TV gave one, else our logo, else a letter. */
 @Composable
-fun AppTile(modifier: Modifier, app: TvApp, icon: androidx.compose.ui.graphics.ImageBitmap?, showName: Boolean, onClick: () -> Unit) {
+fun AppTile(modifier: Modifier, app: TvApp, icon: androidx.compose.ui.graphics.ImageBitmap?, showName: Boolean, pinned: Boolean = false, onClick: () -> Unit) {
     val entry = Catalog.match(app.name)
     val color = when {
         icon != null -> Panel2
         entry != null -> Color(entry.color)
         else -> Color(fallbackColors[(app.name.hashCode() and 0x7FFFFFFF) % fallbackColors.size])
     }
-    Tile(modifier, color, height = if (showName) 58.dp else 46.dp, onClick = onClick) {
+    Tile(modifier, color, height = if (showName) 46.dp else 52.dp, onClick = onClick) {
         if (icon != null) {
             Image(icon, app.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         } else {
@@ -274,6 +270,7 @@ fun AppTile(modifier: Modifier, app: TvApp, icon: androidx.compose.ui.graphics.I
                 if (showName) Text(app.name, color = Color.White, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+        if (pinned) PinBadge()
     }
 }
 
@@ -282,5 +279,29 @@ fun InputContent(c: InputConfig) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         InputIconView(InputIcons.get(c.iconId), 20.dp)
         Text(c.name, color = Color.White, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+fun BoxScope.PinBadge() {
+    Icon(Icons.Default.PushPin, "Pinned", tint = Color.White, modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).size(12.dp))
+}
+
+/**
+ * A row that shows four tiles at a time and scrolls sideways for the rest.
+ * The "more" button stays fixed on the right and is square-ish.
+ */
+@Composable
+private fun <T> ScrollRow(list: List<T>, key: (T) -> Any, onMore: () -> Unit, tile: @Composable (T, Modifier) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        BoxWithConstraints(Modifier.weight(1f)) {
+            val tileW = (maxWidth - 30.dp) / MAX_PINS
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(list, key = key) { tile(it, Modifier.width(tileW)) }
+            }
+        }
+        Tile(Modifier.width(52.dp), Panel, height = 52.dp, onClick = onMore) {
+            Icon(Icons.Default.Apps, "More", tint = Color.White)
+        }
     }
 }

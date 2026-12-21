@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.*
@@ -125,15 +126,37 @@ fun AddIpDialog(onAdd: (String, Brand) -> Unit, onDismiss: () -> Unit) {
 }
 
 @Composable
-fun AppsSheet(apps: List<TvApp>, icons: Map<String, androidx.compose.ui.graphics.ImageBitmap>, onPick: (TvApp) -> Unit, onDismiss: () -> Unit) {
+private fun PinHeader(title: String, pinMode: Boolean, count: Int, onToggle: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 16.sp)
+            if (pinMode) Text("Tap a tile to pin or unpin it · $count/$MAX_PINS pinned", color = Dim, fontSize = 11.sp)
+        }
+        TextButton(onClick = onToggle) {
+            Icon(Icons.Default.PushPin, null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(if (pinMode) "Done" else "Pin")
+        }
+    }
+}
+
+@Composable
+fun AppsSheet(
+    apps: List<TvApp>, icons: Map<String, androidx.compose.ui.graphics.ImageBitmap>, pinned: List<String>,
+    onPick: (TvApp) -> Unit, onTogglePin: (TvApp) -> Unit, onDismiss: () -> Unit
+) {
+    var pinMode by remember { mutableStateOf(false) }
     AppSheet(onDismiss) {
+        PinHeader("Apps", pinMode, pinned.size) { pinMode = !pinMode }
         LazyVerticalGrid(
-            columns = GridCells.Fixed(4),
-            modifier = Modifier.heightIn(max = 460.dp).padding(horizontal = 16.dp).padding(bottom = 24.dp),
+            columns = GridCells.Fixed(5),
+            modifier = Modifier.heightIn(max = 420.dp).padding(horizontal = 16.dp).padding(bottom = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(apps) { app -> AppTile(Modifier, app, icons[app.id], true) { onPick(app) } }
+            items(apps) { app ->
+                AppTile(Modifier, app, icons[app.id], true, app.id in pinned) { if (pinMode) onTogglePin(app) else onPick(app) }
+            }
         }
     }
 }
@@ -176,17 +199,23 @@ fun PinDialog(req: PinRequest, onSubmit: (String) -> Unit, onResend: () -> Unit,
 }
 
 @Composable
-fun InputsSheet(inputs: Map<Int, InputConfig>, onPick: (Int) -> Unit, onLong: (Int) -> Unit, onDismiss: () -> Unit) {
+fun InputsSheet(
+    inputs: Map<Int, InputConfig>, pinned: List<Int>,
+    onPick: (Int) -> Unit, onLong: (Int) -> Unit, onTogglePin: (Int) -> Unit, onDismiss: () -> Unit
+) {
+    var pinMode by remember { mutableStateOf(false) }
     AppSheet(onDismiss) {
+        PinHeader("Inputs", pinMode, pinned.size) { pinMode = !pinMode }
         LazyVerticalGrid(
-            columns = GridCells.Fixed(4),
-            modifier = Modifier.heightIn(max = 460.dp).padding(horizontal = 16.dp).padding(bottom = 24.dp),
+            columns = GridCells.Fixed(5),
+            modifier = Modifier.heightIn(max = 420.dp).padding(horizontal = 16.dp).padding(bottom = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items((1..6).toList()) { i ->
-                Tile(Modifier, Panel2, height = 58.dp, onClick = { onPick(i) }, onLong = { onLong(i) }) {
+                Tile(Modifier, Panel2, height = 46.dp, onClick = { if (pinMode) onTogglePin(i) else onPick(i) }, onLong = { onLong(i) }) {
                     InputContent(inputs[i] ?: defaultInput(i))
+                    if (i in pinned) PinBadge()
                 }
             }
         }

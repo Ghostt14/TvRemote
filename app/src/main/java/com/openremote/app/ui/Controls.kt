@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.input.pointer.positionChange
 import kotlin.math.hypot
 import androidx.compose.foundation.background
@@ -114,7 +115,7 @@ fun DPad(width: androidx.compose.ui.unit.Dp, send: (Key) -> Unit, tick: () -> Un
             .pointerInput(Unit) {
                 val w = this.size.width.toFloat()
                 val h = this.size.height.toFloat()
-                val okHalf = 26.dp.toPx()
+                val okHalf = 31.dp.toPx()
                 detectTapGestures(onPress = { pos ->
                     val k = dpadRegion(pos.x, pos.y, w, h, okHalf)
                     pressed = k
@@ -143,7 +144,7 @@ fun DPad(width: androidx.compose.ui.unit.Dp, send: (Key) -> Unit, tick: () -> Un
                 }
                 drawPath(path, Panel2)
             }
-            val hf = 26.dp.toPx()
+            val hf = 31.dp.toPx()
             for (corner in listOf(tl, tr, bl, br)) {
                 val sx = if (corner.x > c.x) 1f else -1f
                 val sy = if (corner.y > c.y) 1f else -1f
@@ -283,32 +284,50 @@ fun GyroPad(modifier: Modifier, sens: Float, send: (Key) -> Unit, tick: () -> Un
 }
 
 /**
- * "Slider mode" for volume: the whole panel is the slider and shows the TV's volume as a big number.
- * Touching or dragging sets that level directly (sent as the right number of up/down presses).
+ * "Slider mode" for volume. The panel shows the TV's volume as a big number over a flat fill.
+ * To change it, press the top edge of the fill (the line) and hold for half a second, then drag.
+ * Touches anywhere else are ignored, so brushing past never changes the volume by accident.
  */
 @Composable
-fun VolumeSlider(modifier: Modifier, level: Int, onSet: (Int) -> Unit) {
+fun VolumeSlider(modifier: Modifier, level: Int, onSet: (Int) -> Unit, tick: () -> Unit) {
     var h by remember { mutableIntStateOf(1) }
+    var grabbed by remember { mutableStateOf(false) }
     val curSet by rememberUpdatedState(onSet)
+    val curLevel by rememberUpdatedState(level)
+    val curTick by rememberUpdatedState(tick)
     Box(
         modifier
             .onSizeChanged { h = it.height.coerceAtLeast(1) }
             .pointerInput(Unit) {
+                val reach = 36.dp.toPx()
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    down.consume()
-                    curSet((100 * (1f - down.position.y / h)).roundToInt().coerceIn(0, 100))
+                    val lineY = h * (1f - curLevel / 100f)
+                    if (abs(down.position.y - lineY) > reach) return@awaitEachGesture
+                    var letGo = false
+                    withTimeoutOrNull(500) { waitForUpOrCancellation(); letGo = true }
+                    if (letGo) return@awaitEachGesture
+                    grabbed = true
+                    curTick()
+                    val startLevel = curLevel
+                    val startY = (currentEvent.changes.firstOrNull { it.id == down.id } ?: down).position.y
                     while (true) {
                         val ev = awaitPointerEvent()
                         val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                         if (!ch.pressed) break
                         ch.consume()
-                        curSet((100 * (1f - ch.position.y / h)).roundToInt().coerceIn(0, 100))
+                        curSet((startLevel + 100f * (startY - ch.position.y) / h).roundToInt().coerceIn(0, 100))
                     }
+                    grabbed = false
                 }
             }
     ) {
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight((level / 100f).coerceIn(0.01f, 1f)).background(Accent.copy(alpha = 0.30f)))
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight((level / 100f).coerceIn(0.01f, 1f))
+                .background(Accent.copy(alpha = if (grabbed) 0.45f else 0.30f))
+        ) {
+            Box(Modifier.fillMaxWidth().height(3.dp).background(if (grabbed) Color.White else Accent))
+        }
         Text("$level", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
     }
 }
@@ -331,12 +350,13 @@ private fun UpDown(upKey: Key, downKey: Key, send: (Key) -> Unit, tick: () -> Un
 /** The big pad: D-pad, trackpad or gyro area. All share one fixed-height slot so nothing below jumps. */
 @Composable
 fun PadArea(mode: ControlMode, settings: Settings, send: (Key) -> Unit, tick: () -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxWidth().height(250.dp), contentAlignment = Alignment.Center) {
-        val w = maxWidth.coerceAtMost(220.dp)
+    BoxWithConstraints(Modifier.fillMaxWidth().height(262.dp), contentAlignment = Alignment.Center) {
+        val w = maxWidth.coerceAtMost(260.dp)
+        val wide = maxWidth.coerceAtMost(320.dp)
         when (mode) {
             ControlMode.DPAD -> DPad(w, send, tick)
-            ControlMode.TRACKPAD -> TrackPad(Modifier.width(w).height(190.dp), settings.trackpadSens, send, tick)
-            ControlMode.GYRO -> GyroPad(Modifier.width(w).height(190.dp), settings.gyroSens, send, tick)
+            ControlMode.TRACKPAD -> TrackPad(Modifier.width(wide).height(236.dp), settings.trackpadSens, send, tick)
+            ControlMode.GYRO -> GyroPad(Modifier.width(wide).height(236.dp), settings.gyroSens, send, tick)
         }
     }
 }
@@ -398,7 +418,7 @@ fun Rocker(
                     alpha = 1f - p
                 }
             ) {
-                if (settings.volumeSlider) VolumeSlider(Modifier.fillMaxSize(), volume, onVolume)
+                if (settings.volumeSlider) VolumeSlider(Modifier.fillMaxSize(), volume, onVolume, tick)
                 else UpDown(Key.VOL_UP, Key.VOL_DOWN, send, tick)
             }
             Box(

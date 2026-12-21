@@ -39,7 +39,10 @@ class StubDriver(override var tv: Tv) : BaseDriver() {
 
     override suspend fun ping(): Boolean = withContext(Dispatchers.IO) { reachable() }
     override suspend fun fetchInfo(): Tv = tv
-    override fun key(key: Key) { }
+    private var told = false
+    override fun key(key: Key) {
+        if (tv.brand != Brand.DEMO && !told) { told = true; notify("${tv.brand.label} control isn't available yet") }
+    }
     override suspend fun listApps(): List<TvApp> =
         if (tv.brand == Brand.DEMO) Catalog.all.map { TvApp(it.name, it.name) } else emptyList()
     override fun launch(app: TvApp): Boolean = tv.brand == Brand.DEMO

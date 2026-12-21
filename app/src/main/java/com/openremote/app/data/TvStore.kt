@@ -52,6 +52,17 @@ class TvStore(ctx: Context) {
     fun token(id: String): String? = p.getString("token_$id", null)
     fun saveToken(id: String, token: String) = p.edit().putString("token_$id", token).apply()
 
+    fun loadPinnedApps(tvId: String): List<String> =
+        (p.getString("pin_apps_$tvId", "") ?: "").split("\n").filter { it.isNotBlank() }
+
+    fun savePinnedApps(tvId: String, list: List<String>) =
+        p.edit().putString("pin_apps_$tvId", list.joinToString("\n")).apply()
+
+    fun loadPinnedInputs(): List<Int> =
+        p.getString("pin_inputs", null)?.split(",")?.mapNotNull { it.toIntOrNull() } ?: listOf(1, 2, 3, 4)
+
+    fun savePinnedInputs(list: List<Int>) = p.edit().putString("pin_inputs", list.joinToString(",")).apply()
+
     fun clearToken(id: String) = p.edit().remove("token_$id").apply()
 
     /** Small private blobs (the phone's own certificate for Android TV). */

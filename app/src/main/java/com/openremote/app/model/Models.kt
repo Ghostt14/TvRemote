@@ -27,6 +27,9 @@ enum class Key {
     VOL_UP, VOL_DOWN, CH_UP, CH_DOWN, POWER, MIC, MENU, PREV, PLAY_PAUSE, NEXT
 }
 
+/** How many apps / inputs can be pinned to the quick row (= how many fit on screen at once). */
+const val MAX_PINS = 4
+
 enum class ControlMode { DPAD, TRACKPAD, GYRO }
 
 data class Settings(
@@ -60,7 +63,6 @@ sealed interface ConnState {
 data class AppEntry(
     val name: String,
     val color: Long,
-    val rokuId: String? = null,
     val androidPkg: String? = null,
     val icon: Int? = null,
     val samsungId: String? = null,
@@ -78,30 +80,30 @@ data class TvApp(
 )
 
 object Catalog {
-    val netflix = AppEntry("Netflix", 0xFFE50914, "12", "com.netflix.ninja", R.drawable.si_netflix,
+    val netflix = AppEntry("Netflix", 0xFFE50914, "com.netflix.ninja", R.drawable.si_netflix,
         samsungId = "11101200001", lgId = "netflix", appLink = "https://www.netflix.com/title")
-    val youtube = AppEntry("YouTube", 0xFFFF0000, "837", "com.google.android.youtube.tv", R.drawable.si_youtube,
+    val youtube = AppEntry("YouTube", 0xFFFF0000, "com.google.android.youtube.tv", R.drawable.si_youtube,
         samsungId = "111299001912", lgId = "youtube.leanback.v4", fireTvPkg = "com.amazon.firetv.youtube", appLink = "https://www.youtube.com")
-    val prime = AppEntry("Prime Video", 0xFF00A8E1, "13", "com.amazon.amazonvideo.livingroom", R.drawable.si_primevideo,
+    val prime = AppEntry("Prime Video", 0xFF00A8E1, "com.amazon.amazonvideo.livingroom", R.drawable.si_primevideo,
         samsungId = "3201910019365", lgId = "amazon", fireTvPkg = "com.amazon.firebat", appLink = "https://app.primevideo.com")
-    val disney = AppEntry("Disney+", 0xFF113CCF, "291097", "com.disney.disneyplus",
+    val disney = AppEntry("Disney+", 0xFF113CCF, "com.disney.disneyplus",
         samsungId = "3201901017640", lgId = "com.disney.disneyplus-prod", appLink = "https://www.disneyplus.com")
-    val spotify = AppEntry("Spotify", 0xFF1DB954, "22297", "com.spotify.tv.android", R.drawable.si_spotify,
+    val spotify = AppEntry("Spotify", 0xFF1DB954, "com.spotify.tv.android", R.drawable.si_spotify,
         samsungId = "3201606009684", lgId = "spotify-beehive", appLink = "https://open.spotify.com")
 
     val featured = listOf(netflix, youtube, prime, disney, spotify)
 
     val all = featured + listOf(
-        AppEntry("Hulu", 0xFF1CE783, "2285", "com.hulu.plus", R.drawable.si_hulu, samsungId = "3201601007625", lgId = "hulu", appLink = "https://www.hulu.com"),
-        AppEntry("Max", 0xFF5822B4, "61322", "com.wbd.stream", R.drawable.si_max),
-        AppEntry("Plex", 0xFFE5A00D, "13535", "com.plexapp.android", R.drawable.si_plex, samsungId = "3201512006963"),
-        AppEntry("Apple TV", 0xFF555555, "551012", null, R.drawable.si_appletv, samsungId = "3201807016597", lgId = "com.apple.appletv"),
-        AppEntry("Paramount+", 0xFF0064FF, "31440", null, R.drawable.si_paramountplus),
-        AppEntry("Peacock", 0xFF222222, "593099"),
-        AppEntry("Tubi", 0xFFFA4616, "41468", null, R.drawable.si_tubi),
-        AppEntry("Pluto TV", 0xFF3A3A8C, "74519"),
-        AppEntry("Crunchyroll", 0xFFF47521, "2595", null, R.drawable.si_crunchyroll),
-        AppEntry("Twitch", 0xFF9146FF, "50539", null, R.drawable.si_twitch)
+        AppEntry("Hulu", 0xFF1CE783, "com.hulu.plus", R.drawable.si_hulu, samsungId = "3201601007625", lgId = "hulu", appLink = "https://www.hulu.com"),
+        AppEntry("Max", 0xFF5822B4, "com.wbd.stream", R.drawable.si_max),
+        AppEntry("Plex", 0xFFE5A00D, "com.plexapp.android", R.drawable.si_plex, samsungId = "3201512006963"),
+        AppEntry("Apple TV", 0xFF555555, null, R.drawable.si_appletv, samsungId = "3201807016597", lgId = "com.apple.appletv"),
+        AppEntry("Paramount+", 0xFF0064FF, null, R.drawable.si_paramountplus),
+        AppEntry("Peacock", 0xFF222222),
+        AppEntry("Tubi", 0xFFFA4616, null, R.drawable.si_tubi),
+        AppEntry("Pluto TV", 0xFF3A3A8C),
+        AppEntry("Crunchyroll", 0xFFF47521, null, R.drawable.si_crunchyroll),
+        AppEntry("Twitch", 0xFF9146FF, null, R.drawable.si_twitch)
     )
 
     private fun norm(s: String) = s.lowercase().filter { it.isLetterOrDigit() }

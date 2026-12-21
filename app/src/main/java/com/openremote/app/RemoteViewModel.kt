@@ -44,6 +44,8 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
     val toast = MutableSharedFlow<String>(extraBufferCapacity = 8)
     /** TV volume 0-100: real when the TV reports it, otherwise a running estimate from our presses. */
     val volume = MutableStateFlow(30)
+    val pinnedApps = MutableStateFlow<List<String>>(emptyList())
+    val pinnedInputs = MutableStateFlow(store.loadPinnedInputs())
 
     private var driver: TvDriver? = null
     private var loop: Job? = null
@@ -66,6 +68,7 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
         store.saveLast(tv)
         conn.value = ConnState.Connecting
         apps.value = emptyList(); icons.value = emptyMap(); pin.value = null; lastFail = null
+        pinnedApps.value = store.loadPinnedApps(tv.id)
         val d = DriverFactory.create(tv, getApplication<Application>(), store)
         d.notify = { toast.tryEmit(it) }
         d.onVolume = { volume.value = it.coerceIn(0, 100) }
@@ -156,6 +159,29 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
         volume.value = t
         val k = if (diff > 0) Key.VOL_UP else Key.VOL_DOWN
         repeat(kotlin.math.abs(diff)) { driver?.key(k) }
+    }
+
+    fun togglePinApp(app: TvApp) {
+        val tvId = current.value?.id ?: return
+        val cur = pinnedApps.value
+        val next = when {
+            app.id in cur -> cur - app.id
+            cur.size < MAX_PINS -> cur + app.id
+            else -> { toast.tryEmit("You can pin up to $MAX_PINS. Unpin one first."); return }
+        }
+        pinnedApps.value = next
+        store.savePinnedApps(tvId, next)
+    }
+
+    fun togglePinInput(i: Int) {
+        val cur = pinnedInputs.value
+        val next = when {
+            i in cur -> cur - i
+            cur.size < MAX_PINS -> cur + i
+            else -> { toast.tryEmit("You can pin up to $MAX_PINS. Unpin one first."); return }
+        }
+        pinnedInputs.value = next
+        store.savePinnedInputs(next)
     }
 
     fun input(i: Int) { driver?.setInput(i) }

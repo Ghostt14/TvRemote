@@ -1,6 +1,9 @@
 package com.openremote.app.ui
 
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Modifier
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
@@ -26,6 +29,8 @@ fun OpenRemoteTheme(content: @Composable () -> Unit) {
             surfaceVariant = Panel2,
             onSurfaceVariant = Dim
         ),
-        content = content
+        content = {
+            Surface(Modifier.fillMaxSize(), color = Bg, contentColor = Color.White, content = content)
+        }
     )
 }

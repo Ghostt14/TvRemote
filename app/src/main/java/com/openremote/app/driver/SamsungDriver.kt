@@ -11,6 +11,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** Samsung Tizen (2016+): WebSocket remote channel. The TV asks "Allow?" once; the token is then stored. */
@@ -18,6 +19,7 @@ class SamsungDriver(override var tv: Tv, private val store: TvStore) : BaseDrive
     private var ws: WebSocket? = null
     @Volatile private var ready = false
     @Volatile private var gen = 0
+    @Volatile private var appsWait: CompletableDeferred<JSONArray?>? = null
 
     private suspend fun attempt(url: String, waitMs: Long): Boolean {
         val g = ++gen
@@ -26,6 +28,7 @@ class SamsungDriver(override var tv: Tv, private val store: TvStore) : BaseDrive
             override fun onMessage(webSocket: WebSocket, text: String) {
                 val o = try { JSONObject(text) } catch (e: Exception) { return }
                 when (o.optString("event")) {
+                    "ed.installedApp.get" -> appsWait?.complete(o.optJSONObject("data")?.optJSONArray("data"))
                     "ms.channel.connect" -> {
                         val t = o.optJSONObject("data")?.optString("token") ?: ""
                         if (t.isNotBlank()) store.saveToken(tv.id, t)
@@ -90,10 +93,30 @@ class SamsungDriver(override var tv: Tv, private val store: TvStore) : BaseDrive
 
     override fun key(key: Key) = sendKey(code(key))
 
-    override fun launch(app: AppEntry): Boolean {
-        val id = app.samsungId ?: return false
+    override suspend fun listApps(): List<TvApp> = withContext(Dispatchers.IO) {
+        val wait = CompletableDeferred<JSONArray?>()
+        appsWait = wait
+        ws?.send("""{"method":"ms.channel.emit","params":{"event":"ed.installedApp.get","to":"host"}}""")
+        val arr = withTimeoutOrNull(4000) { wait.await() }
+        appsWait = null
+        val list = ArrayList<TvApp>()
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optString("appId")
+                val name = o.optString("name")
+                if (id.isNotBlank() && name.isNotBlank()) list.add(TvApp(id, name, null, o.optInt("app_type").toString()))
+            }
+        }
+        // Newer models don't answer the installed-apps question: fall back to the well-known apps.
+        if (list.isEmpty()) Catalog.all.filter { it.samsungId != null }.forEach { list.add(TvApp(it.samsungId!!, it.name, null, "2")) }
+        list
+    }
+
+    override fun launch(app: TvApp): Boolean {
+        val type = if (app.extra == "2") "DEEP_LINK" else "NATIVE_LAUNCH"
         ws?.send(
-            """{"method":"ms.channel.emit","params":{"event":"ed.apps.launch","to":"host","data":{"action_type":"DEEP_LINK","appId":"$id"}}}"""
+            """{"method":"ms.channel.emit","params":{"event":"ed.apps.launch","to":"host","data":{"action_type":"$type","appId":"${app.id}"}}}"""
         )
         return true
     }

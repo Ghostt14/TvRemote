@@ -92,7 +92,7 @@ object Discovery {
             ("lg electronics" in m || m == "lg") && renderer -> Brand.LG
             "roku" in m -> Brand.ROKU
             "vizio" in m -> Brand.VIZIO
-            "amazon" in m && renderer -> Brand.FIRE_TV
+            "amazon" in m && (renderer || model.startsWith("AFT")) -> Brand.FIRE_TV
             "sony" in m && ("BRAVIA" in model || "BRAVIA" in u.name.uppercase()) -> Brand.ANDROID_TV
             ("philips" in m || "tcl" in m || "hisense" in m || "xiaomi" in m) && renderer -> Brand.ANDROID_TV
             else -> null

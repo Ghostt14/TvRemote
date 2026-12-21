@@ -1,89 +1,180 @@
 package com.openremote.app.driver
 
 import android.content.Context
+import com.openremote.app.data.TvStore
 import com.openremote.app.model.*
 import dadb.AdbKeyPair
 import dadb.Dadb
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
+import java.net.InetSocketAddress
+import java.net.Socket
 
 /**
- * Fire TV (and any Android TV with network debugging on) over ADB, port 5555.
- * One-time setup on the TV: enable ADB debugging, then tick "Always allow" on the prompt.
- * Key presses that queue up while a command runs are merged into one command, so holding volume stays smooth.
+ * Fire TV through the same local HTTPS service Amazon's own phone app uses (port 8080).
+ * Pair once with the 4-digit code shown on the TV; the token is then stored.
+ * That service has no volume/mute commands, so those use ADB when the TV has ADB debugging switched on.
  */
-class FireTvDriver(override var tv: Tv, private val ctx: Context) : BaseDriver() {
+class FireTvDriver(override var tv: Tv, private val ctx: Context, private val store: TvStore) : BaseDriver() {
+    private val json = "application/json; charset=utf-8".toMediaType()
+    private val base get() = "https://${tv.ip}:8080"
+    @Volatile private var ready = false
+
+    // ---- optional ADB side channel (volume, mute) ----
     @Volatile private var adb: Dadb? = null
-    private val keys = Channel<Int>(Channel.UNLIMITED)
-    private val worker = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var adbWarned = false
+    private val adbKeys = Channel<Int>(Channel.UNLIMITED)
+    private val adbWorker = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     init {
-        worker.launch {
-            for (first in keys) {
+        adbWorker.launch {
+            for (first in adbKeys) {
                 val batch = mutableListOf(first)
                 while (batch.size < 20) {
-                    val next = keys.tryReceive().getOrNull() ?: break
+                    val next = adbKeys.tryReceive().getOrNull() ?: break
                     batch.add(next)
                 }
-                sh("input keyevent ${batch.joinToString(" ")}")
+                if (ensureAdb()) {
+                    try { adb?.shell("input keyevent ${batch.joinToString(" ")}") } catch (e: Exception) { adb = null }
+                }
             }
         }
     }
 
-    private fun sh(cmd: String): String? = try {
-        adb?.shell(cmd)?.output
-    } catch (e: Exception) {
-        adb = null
-        null
-    }
-
-    override suspend fun connect(): ConnState = withContext(Dispatchers.IO) {
-        try { adb?.close() } catch (_: Exception) { }
-        adb = null
-        try {
+    private fun ensureAdb(): Boolean {
+        if (adb != null) return true
+        val open = try { Socket().use { it.connect(InetSocketAddress(tv.ip, 5555), 400) }; true } catch (e: Exception) { false }
+        if (!open) {
+            if (!adbWarned) { adbWarned = true; notify("Volume on Fire TV needs ADB debugging (Settings > My Fire TV > Developer options)") }
+            return false
+        }
+        return try {
             val priv = File(ctx.filesDir, "adbkey")
             val pub = File(ctx.filesDir, "adbkey.pub")
             if (!priv.exists() || !pub.exists()) AdbKeyPair.generate(priv, pub)
             val d = Dadb.create(tv.ip, 5555, AdbKeyPair.read(priv, pub))
-            val r = d.shell("echo ok")
-            if (r.exitCode != 0) throw IllegalStateException("shell failed")
+            d.shell("echo ok")
             adb = d
-            ConnState.Connected("Fire TV")
+            true
         } catch (e: Exception) {
-            ConnState.Failed("Allow USB debugging on the TV")
+            if (!adbWarned) { adbWarned = true; notify("Allow USB debugging on the Fire TV to enable volume control") }
+            false
         }
     }
 
+    // ---- HTTPS remote service ----
+    private class Reply(val code: Int, val body: String)
+
+    private fun call(method: String, path: String, body: String? = null, absolute: String? = null): Reply? = try {
+        val rb = (body ?: "").toByteArray().toRequestBody(json)
+        val b = Request.Builder().url(absolute ?: (base + path))
+            .header("X-Api-Key", "0987654321")
+            .header("User-Agent", "okhttp/4.10.0")
+        store.token(tv.id)?.let { b.header("X-Client-Token", it) }
+        if (method == "GET") b.get() else b.method(method, rb)
+        Net.client.newCall(b.build()).execute().use { Reply(it.code, it.body?.string() ?: "") }
+    } catch (e: Exception) { null }
+
+    private fun wake() { call("POST", "", absolute = "http://${tv.ip}:8009/apps/FireTVRemote") }
+
+    private suspend fun showPin(): ConnState {
+        wake()
+        delay(1500)
+        val r = call("POST", "/v1/FireTV/pin/display", """{"friendlyName":"OpenRemote"}""")
+        return if (r != null && r.code in 200..299) ConnState.NeedsPin(4, false)
+        else ConnState.Failed("Couldn't show the code on the Fire TV")
+    }
+
+    override suspend fun connect(): ConnState = withContext(Dispatchers.IO) {
+        ready = false
+        if (store.token(tv.id) == null) return@withContext showPin()
+        val r = call("GET", "/v1/FireTV/status")
+        when {
+            r == null -> ConnState.Failed("Fire TV is asleep or unreachable")
+            r.code == 401 || r.code == 403 -> { store.clearToken(tv.id); showPin() }
+            r.code in 200..299 -> { ready = true; ConnState.Connected("Fire TV") }
+            else -> ConnState.Failed("Fire TV said ${r.code}")
+        }
+    }
+
+    override suspend fun submitPin(pin: String): Boolean = withContext(Dispatchers.IO) {
+        val r = call("POST", "/v1/FireTV/pin/verify", JSONObject().put("pin", pin.trim()).toString()) ?: return@withContext false
+        val token = try { JSONObject(r.body).optString("description") } catch (e: Exception) { "" }
+        if (r.code in 200..299 && token.isNotBlank()) { store.saveToken(tv.id, token); true } else false
+    }
+
+    override suspend fun retryPin() { withContext(Dispatchers.IO) { showPin() } }
+
     override suspend fun ping(): Boolean = withContext(Dispatchers.IO) {
-        val d = adb
-        d != null && try { d.shell("echo 1").exitCode == 0 } catch (e: Exception) { adb = null; false }
+        val ok = call("GET", "/v1/FireTV/status")?.code?.let { it in 200..299 } ?: false
+        ready = ok
+        ok
     }
 
     override suspend fun fetchInfo(): Tv = withContext(Dispatchers.IO) {
-        val model = sh("getprop ro.product.model")?.trim().orEmpty()
-        val mac = sh("cat /sys/class/net/wlan0/address")?.trim().orEmpty()
-        tv = tv.copy(
-            model = model.ifBlank { tv.model },
-            mac = if (mac.count { it == ':' } == 5) mac else tv.mac
-        )
+        try {
+            val o = JSONObject(call("GET", "/v1/FireTV/status")?.body ?: "{}")
+            val os = o.optString("osVersion")
+            if (os.isNotBlank()) tv = tv.copy(model = "Fire OS $os")
+        } catch (_: Exception) { }
         tv
     }
 
-    private fun code(k: Key) = when (k) {
-        Key.UP -> 19; Key.DOWN -> 20; Key.LEFT -> 21; Key.RIGHT -> 22; Key.OK -> 23
-        Key.BACK -> 4; Key.HOME -> 3; Key.MUTE -> 164; Key.VOL_UP -> 24; Key.VOL_DOWN -> 25
-        Key.CH_UP -> 166; Key.CH_DOWN -> 167; Key.POWER -> 26; Key.MIC -> 231
+    /** The app list's exact shape isn't documented, so this reads it leniently. */
+    override suspend fun listApps(): List<TvApp> = withContext(Dispatchers.IO) {
+        val out = ArrayList<TvApp>()
+        try {
+            val body = call("GET", "/v1/FireTV/appsV2")?.body ?: return@withContext out
+            var arr: JSONArray? = if (body.trim().startsWith("[")) JSONArray(body) else null
+            if (arr == null) {
+                val o = JSONObject(body)
+                val keys = o.keys()
+                while (keys.hasNext()) { val v = o.opt(keys.next()); if (v is JSONArray) { arr = v; break } }
+            }
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    fun pick(vararg k: String): String = k.map { o.optString(it) }.firstOrNull { it.isNotBlank() } ?: ""
+                    val id = pick("packageName", "package", "appId", "id", "pkg")
+                    var name = pick("appName", "name", "title", "label", "displayName")
+                    if (name.isBlank()) name = Catalog.byPackage(id)?.name ?: id.substringAfterLast('.').replaceFirstChar { it.uppercase() }
+                    val icon = pick("iconUrl", "icon", "imageUrl", "image", "iconUri", "icon_url")
+                    if (id.isNotBlank()) out.add(TvApp(id, name, icon.ifBlank { null }))
+                }
+            }
+        } catch (_: Exception) { }
+        out
     }
 
-    override fun key(key: Key) { keys.trySend(code(key)) }
+    private fun post(path: String) { enqueue { call("POST", path) } }
 
-    override fun launch(app: AppEntry): Boolean {
-        val pkg = app.fireTvPkg ?: app.androidPkg ?: return false
-        enqueue {
-            val out = sh("monkey -p $pkg -c android.intent.category.LEANBACK_LAUNCHER 1")
-            if (out == null || out.contains("No activities found")) sh("monkey -p $pkg -c android.intent.category.LAUNCHER 1")
+    override fun key(key: Key) {
+        when (key) {
+            Key.UP -> post("/v1/FireTV?action=dpad_up")
+            Key.DOWN -> post("/v1/FireTV?action=dpad_down")
+            Key.LEFT -> post("/v1/FireTV?action=dpad_left")
+            Key.RIGHT -> post("/v1/FireTV?action=dpad_right")
+            Key.OK -> post("/v1/FireTV?action=select")
+            Key.BACK -> post("/v1/FireTV?action=back")
+            Key.HOME -> post("/v1/FireTV?action=home")
+            Key.POWER -> if (ready) post("/v1/FireTV?action=power") else enqueue { wake() }
+            Key.VOL_UP -> adbKeys.trySend(24)
+            Key.VOL_DOWN -> adbKeys.trySend(25)
+            Key.MUTE -> adbKeys.trySend(164)
+            Key.CH_UP -> adbKeys.trySend(166)
+            Key.CH_DOWN -> adbKeys.trySend(167)
+            Key.MIC -> notify("Voice isn't supported on Fire TV yet")
         }
+    }
+
+    override fun launch(app: TvApp): Boolean {
+        post("/v1/FireTV/app/${app.id}")
         return true
     }
 
@@ -91,13 +182,13 @@ class FireTvDriver(override var tv: Tv, private val ctx: Context) : BaseDriver()
     override fun setInput(index: Int) { }
 
     override fun sendText(text: String) {
-        val safe = text.replace("'", "").replace(" ", "%s").replace(Regex("[^A-Za-z0-9%@._-]")) { "\\" + it.value }
-        enqueue { sh("input text '$safe'") }
+        enqueue { call("POST", "/v1/FireTV/keyboard", JSONObject().put("text", text).toString()) }
     }
 
     override fun close() {
-        keys.close()
-        worker.cancel()
+        ready = false
+        adbKeys.close()
+        adbWorker.cancel()
         try { adb?.close() } catch (_: Exception) { }
         super.close()
     }

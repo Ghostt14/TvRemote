@@ -40,7 +40,9 @@ class StubDriver(override var tv: Tv) : BaseDriver() {
     override suspend fun ping(): Boolean = withContext(Dispatchers.IO) { reachable() }
     override suspend fun fetchInfo(): Tv = tv
     override fun key(key: Key) { }
-    override fun launch(app: AppEntry): Boolean = false
+    override suspend fun listApps(): List<TvApp> =
+        if (tv.brand == Brand.DEMO) Catalog.all.map { TvApp(it.name, it.name) } else emptyList()
+    override fun launch(app: TvApp): Boolean = tv.brand == Brand.DEMO
     override fun setInput(index: Int) { }
     override fun sendText(text: String) { }
 }

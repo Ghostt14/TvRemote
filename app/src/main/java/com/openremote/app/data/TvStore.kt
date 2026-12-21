@@ -51,4 +51,10 @@ class TvStore(ctx: Context) {
     /** Pairing tokens / client keys, one per TV. Reused silently so there is no pairing after the first time. */
     fun token(id: String): String? = p.getString("token_$id", null)
     fun saveToken(id: String, token: String) = p.edit().putString("token_$id", token).apply()
+
+    fun clearToken(id: String) = p.edit().remove("token_$id").apply()
+
+    /** Small private blobs (the phone's own certificate for Android TV). */
+    fun blob(key: String): String? = p.getString("blob_$key", null)
+    fun saveBlob(key: String, value: String) = p.edit().putString("blob_$key", value).apply()
 }

@@ -6,6 +6,14 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -74,27 +82,72 @@ fun RepeatBox(
     ) { content(pressed) }
 }
 
-@Composable
-private fun BoxScope.Arrow(icon: ImageVector, at: Alignment, key: Key, send: (Key) -> Unit, tick: () -> Unit) {
-    RepeatBox(Modifier.align(at).padding(10.dp).size(76.dp).clip(CircleShape), onPress = { tick(); send(key) }) { p ->
-        Icon(icon, key.name, tint = if (p) Accent else Color.White, modifier = Modifier.size(44.dp))
+private fun dpadRegion(x: Float, y: Float, w: Float, h: Float): Key? {
+    val dx = x - w / 2f
+    val dy = y - h / 2f
+    val r = kotlin.math.sqrt(dx * dx + dy * dy)
+    val outer = minOf(w, h) / 2f
+    return when {
+        r > outer -> null
+        r <= outer * 0.40f -> Key.OK
+        abs(dx) > abs(dy) -> if (dx > 0) Key.RIGHT else Key.LEFT
+        else -> if (dy > 0) Key.DOWN else Key.UP
     }
 }
 
+/** Round pad split into four wedges (diagonal cuts) around a centre OK button; each wedge is one touch area. */
 @Composable
 fun DPad(size: androidx.compose.ui.unit.Dp, send: (Key) -> Unit, tick: () -> Unit) {
-    Box(Modifier.size(size).clip(CircleShape).background(Panel)) {
-        Arrow(Icons.Default.KeyboardArrowUp, Alignment.TopCenter, Key.UP, send, tick)
-        Arrow(Icons.Default.KeyboardArrowDown, Alignment.BottomCenter, Key.DOWN, send, tick)
-        Arrow(Icons.AutoMirrored.Filled.KeyboardArrowLeft, Alignment.CenterStart, Key.LEFT, send, tick)
-        Arrow(Icons.AutoMirrored.Filled.KeyboardArrowRight, Alignment.CenterEnd, Key.RIGHT, send, tick)
-        RepeatBox(
-            Modifier.align(Alignment.Center).size(96.dp).clip(CircleShape).background(Accent),
-            repeat = false,
-            onPress = { tick(); send(Key.OK) }
-        ) { p ->
-            Text("OK", color = if (p) Color.White else Color(0xFF0B1020), fontSize = 22.sp)
+    var pressed by remember { mutableStateOf<Key?>(null) }
+    val scope = rememberCoroutineScope()
+    val curSend by rememberUpdatedState(send)
+    val curTick by rememberUpdatedState(tick)
+    Box(
+        Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(Panel)
+            .pointerInput(Unit) {
+                val w = this.size.width.toFloat()
+                val h = this.size.height.toFloat()
+                detectTapGestures(onPress = { pos ->
+                    val k = dpadRegion(pos.x, pos.y, w, h)
+                    if (k != null) {
+                        pressed = k
+                        curTick(); curSend(k)
+                        val job = if (k != Key.OK) scope.launch {
+                            delay(380)
+                            while (true) { curSend(k); delay(85) }
+                        } else null
+                        try { tryAwaitRelease() } finally { job?.cancel(); pressed = null }
+                    }
+                })
+            }
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val r = this.size.minDimension / 2f
+            val c = center
+            val start = when (pressed) {
+                Key.UP -> 225f; Key.RIGHT -> 315f; Key.DOWN -> 45f; Key.LEFT -> 135f; else -> null
+            }
+            if (start != null) {
+                drawArc(
+                    color = Panel2, startAngle = start, sweepAngle = 90f, useCenter = true,
+                    topLeft = Offset(c.x - r, c.y - r), size = Size(2 * r, 2 * r)
+                )
+            }
+            for (a in listOf(45.0, 135.0, 225.0, 315.0)) {
+                val d = Offset(Math.cos(Math.toRadians(a)).toFloat(), Math.sin(Math.toRadians(a)).toFloat())
+                drawLine(Panel2, c + d * (0.40f * r), c + d * r, strokeWidth = 2.dp.toPx())
+            }
+            drawCircle(if (pressed == Key.OK) Panel2 else Accent, radius = 0.40f * r, center = c)
         }
+        val arrow = Modifier.size(38.dp)
+        Icon(Icons.Default.KeyboardArrowUp, "Up", tint = Color.White, modifier = arrow.align(Alignment.TopCenter).offset(y = size * 0.11f))
+        Icon(Icons.Default.KeyboardArrowDown, "Down", tint = Color.White, modifier = arrow.align(Alignment.BottomCenter).offset(y = -size * 0.11f))
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Left", tint = Color.White, modifier = arrow.align(Alignment.CenterStart).offset(x = size * 0.11f))
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Right", tint = Color.White, modifier = arrow.align(Alignment.CenterEnd).offset(x = -size * 0.11f))
+        Text("OK", color = if (pressed == Key.OK) Color.White else Color(0xFF0B1020), fontSize = 22.sp, modifier = Modifier.align(Alignment.Center))
     }
 }
 
@@ -187,31 +240,32 @@ fun GyroPad(modifier: Modifier, sens: Float, send: (Key) -> Unit, tick: () -> Un
     }
 }
 
-/** "Slider mode" for volume: dragging only fires fast up/down presses, then recentres (we can't read the real level). */
+/** "Slider mode" for volume: the whole panel is the slider. Dragging fires fast up/down presses, then it settles back (we can't read the real level). */
 @Composable
 fun VolumeSlider(modifier: Modifier, send: (Key) -> Unit, tick: () -> Unit) {
     val steps = 24
     var frac by remember { mutableFloatStateOf(0.5f) }
+    var dragging by remember { mutableStateOf(false) }
     var h by remember { mutableIntStateOf(1) }
     var lastStep by remember { mutableIntStateOf(steps / 2) }
-    val reset = { frac = 0.5f; lastStep = steps / 2 }
+    val reset = { dragging = false; frac = 0.5f; lastStep = steps / 2 }
+    val shown by animateFloatAsState(frac, if (dragging) snap<Float>() else spring<Float>(), label = "vol")
     Box(
         modifier
             .onSizeChanged { h = it.height.coerceAtLeast(1) }
             .pointerInput(Unit) {
-                detectVerticalDragGestures(onDragEnd = reset, onDragCancel = reset) { change, dy ->
+                detectVerticalDragGestures(onDragStart = { dragging = true }, onDragEnd = reset, onDragCancel = reset) { change, dy ->
                     change.consume()
                     frac = (frac - dy / h).coerceIn(0f, 1f)
                     val s = (frac * steps).toInt()
                     while (lastStep < s) { lastStep++; send(Key.VOL_UP); tick() }
                     while (lastStep > s) { lastStep--; send(Key.VOL_DOWN); tick() }
                 }
-            },
-        contentAlignment = Alignment.Center
+            }
     ) {
-        Box(Modifier.fillMaxHeight().padding(vertical = 6.dp).width(30.dp).clip(RoundedCornerShape(15.dp)).background(Panel2)) {
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(frac.coerceAtLeast(0.06f)).background(Accent))
-        }
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(shown.coerceIn(0.02f, 1f)).background(Accent.copy(alpha = 0.40f)))
+        Icon(Icons.Default.KeyboardArrowUp, "Louder", tint = Color.White, modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp).size(30.dp))
+        Icon(Icons.Default.KeyboardArrowDown, "Quieter", tint = Color.White, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp).size(30.dp))
     }
 }
 
@@ -219,6 +273,14 @@ fun VolumeSlider(modifier: Modifier, send: (Key) -> Unit, tick: () -> Unit) {
 private fun RockerButton(modifier: Modifier, icon: ImageVector, key: Key, send: (Key) -> Unit, tick: () -> Unit) {
     RepeatBox(modifier.fillMaxWidth(), onPress = { tick(); send(key) }) { p ->
         Icon(icon, key.name, tint = if (p) Accent else Color.White, modifier = Modifier.size(34.dp))
+    }
+}
+
+@Composable
+private fun UpDown(upKey: Key, downKey: Key, send: (Key) -> Unit, tick: () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        RockerButton(Modifier.weight(1f), Icons.Default.KeyboardArrowUp, upKey, send, tick)
+        RockerButton(Modifier.weight(1f), Icons.Default.KeyboardArrowDown, downKey, send, tick)
     }
 }
 
@@ -235,7 +297,10 @@ fun PadArea(mode: ControlMode, settings: Settings, send: (Key) -> Unit, tick: ()
     }
 }
 
-/** Volume rocker that turns into a channel rocker in place. Tap or swipe the header to switch. */
+/**
+ * Volume panel on the left of the pair; the channel panel waits off to the right.
+ * Swipe the small header sideways: volume shrinks and slides out to the left while channels slide in from the right.
+ */
 @Composable
 fun Rocker(
     modifier: Modifier,
@@ -245,34 +310,60 @@ fun Rocker(
     send: (Key) -> Unit,
     tick: () -> Unit
 ) {
-    val toggle by rememberUpdatedState({ tick(); onChannelMode(!channelMode) })
-    Column(
-        modifier.clip(RoundedCornerShape(26.dp)).background(Panel),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Column(
+    val scope = rememberCoroutineScope()
+    val prog = remember { Animatable(if (channelMode) 1f else 0f) }
+    var headW by remember { mutableIntStateOf(1) }
+    var bodyW by remember { mutableIntStateOf(1) }
+    val settle = {
+        val target = if (prog.value > 0.5f) 1f else 0f
+        onChannelMode(target == 1f)
+        tick()
+        scope.launch { prog.animateTo(target, tween(240)) }
+        Unit
+    }
+    Column(modifier.clip(RoundedCornerShape(26.dp)).background(Panel)) {
+        Row(
             Modifier
                 .fillMaxWidth()
-                .height(40.dp)
-                .pointerInput(Unit) { detectTapGestures(onTap = { toggle() }) }
+                .height(30.dp)
+                .onSizeChanged { headW = it.width.coerceAtLeast(1) }
                 .pointerInput(Unit) {
-                    var total = 0f
-                    detectHorizontalDragGestures(
-                        onDragStart = { total = 0f },
-                        onDragEnd = { if (abs(total) > 40f) toggle() }
-                    ) { change, dx -> change.consume(); total += dx }
+                    detectHorizontalDragGestures(onDragEnd = { settle() }, onDragCancel = { settle() }) { change, dx ->
+                        change.consume()
+                        scope.launch { prog.snapTo((prog.value - dx / headW * 1.6f).coerceIn(0f, 1f)) }
+                    }
                 },
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Default.SwapHoriz, "Switch volume / channel", tint = Dim, modifier = Modifier.size(16.dp))
-            Text(if (channelMode) "CH" else "VOL", color = Color.White, fontSize = 12.sp)
+            Icon(Icons.Default.SwapHoriz, "Swipe to switch volume / channel", tint = Dim, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(if (prog.value > 0.5f) "CH" else "VOL", color = Color.White, fontSize = 12.sp)
         }
-        if (settings.volumeSlider && !channelMode) {
-            VolumeSlider(Modifier.weight(1f).fillMaxWidth(), send, tick)
-        } else {
-            RockerButton(Modifier.weight(1f), Icons.Default.KeyboardArrowUp, if (channelMode) Key.CH_UP else Key.VOL_UP, send, tick)
-            RockerButton(Modifier.weight(1f), Icons.Default.KeyboardArrowDown, if (channelMode) Key.CH_DOWN else Key.VOL_DOWN, send, tick)
+        Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { bodyW = it.width.coerceAtLeast(1) }) {
+            Box(
+                Modifier.fillMaxSize().graphicsLayer {
+                    val p = prog.value
+                    translationX = -p * bodyW
+                    scaleX = 1f - 0.35f * p
+                    scaleY = scaleX
+                    alpha = 1f - p
+                }
+            ) {
+                if (settings.volumeSlider) VolumeSlider(Modifier.fillMaxSize(), send, tick)
+                else UpDown(Key.VOL_UP, Key.VOL_DOWN, send, tick)
+            }
+            Box(
+                Modifier.fillMaxSize().graphicsLayer {
+                    val p = prog.value
+                    translationX = (1f - p) * bodyW
+                    scaleX = 0.65f + 0.35f * p
+                    scaleY = scaleX
+                    alpha = p
+                }
+            ) {
+                UpDown(Key.CH_UP, Key.CH_DOWN, send, tick)
+            }
         }
     }
 }

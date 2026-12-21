@@ -1,21 +1,30 @@
 package com.openremote.app
 
 import android.app.Application
+import android.graphics.BitmapFactory
+import android.util.Base64
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.openremote.app.data.TvStore
 import com.openremote.app.driver.Discovery
 import com.openremote.app.driver.DriverFactory
+import com.openremote.app.driver.Net
 import com.openremote.app.driver.TvDriver
 import com.openremote.app.driver.Wol
-import kotlinx.coroutines.Dispatchers
 import com.openremote.app.model.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.Request
+
+data class PinRequest(val tvName: String, val digits: Int, val hex: Boolean, val wrong: Boolean = false)
 
 class RemoteViewModel(app: Application) : AndroidViewModel(app) {
     private val store = TvStore(app)
@@ -27,10 +36,16 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
     val scanning = MutableStateFlow(false)
     val settings = MutableStateFlow(store.loadSettings())
     val inputs = MutableStateFlow(store.loadInputs())
-    val toast = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    /** Apps really installed on the connected TV, most popular first. */
+    val apps = MutableStateFlow<List<TvApp>>(emptyList())
+    val icons = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
+    val pin = MutableStateFlow<PinRequest?>(null)
+    val toast = MutableSharedFlow<String>(extraBufferCapacity = 8)
 
     private var driver: TvDriver? = null
     private var loop: Job? = null
+    private var iconJob: Job? = null
+    private var lastFail: String? = null
 
     init {
         val last = store.loadLast()
@@ -41,27 +56,82 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Connects and then keeps the link alive, reconnecting silently whenever it drops. */
     fun select(tv: Tv) {
-        loop?.cancel()
+        loop?.cancel(); iconJob?.cancel()
         driver?.close()
         current.value = tv
         store.saveLast(tv)
         conn.value = ConnState.Connecting
+        apps.value = emptyList(); icons.value = emptyMap(); pin.value = null; lastFail = null
         val d = DriverFactory.create(tv, getApplication<Application>(), store)
+        d.notify = { toast.tryEmit(it) }
         driver = d
         loop = viewModelScope.launch {
             while (isActive) {
                 val r = d.connect()
                 conn.value = r
-                if (r is ConnState.Connected) {
-                    val info = d.fetchInfo()
-                    if (info != current.value) { current.value = info; store.saveLast(info) }
-                    while (isActive && d.ping()) delay(5000)
-                    conn.value = ConnState.Failed("Connection lost")
+                when (r) {
+                    is ConnState.NeedsPin -> {
+                        pin.value = PinRequest(current.value?.name ?: "TV", r.digits, r.hex)
+                        return@launch // wait for the user to type the code
+                    }
+                    is ConnState.Connected -> {
+                        if (lastFail != null) toast.tryEmit("Connected to ${current.value?.name ?: "TV"}")
+                        lastFail = null
+                        val info = d.fetchInfo()
+                        if (info != current.value) { current.value = info; store.saveLast(info) }
+                        loadApps(d)
+                        while (isActive && d.ping()) delay(5000)
+                        conn.value = ConnState.Failed("Connection lost")
+                    }
+                    is ConnState.Failed -> {
+                        if (r.reason != lastFail) { lastFail = r.reason; toast.tryEmit(r.reason) }
+                    }
+                    else -> { }
                 }
                 delay(3000)
             }
         }
     }
+
+    private suspend fun loadApps(d: TvDriver) {
+        val list = d.listApps().sortedWith(compareBy<TvApp>({ Catalog.rank(it.name) }, { it.name.lowercase() }))
+        apps.value = list
+        iconJob?.cancel()
+        iconJob = viewModelScope.launch(Dispatchers.IO) {
+            for (a in list) {
+                val url = a.iconUrl ?: continue
+                try {
+                    val bytes: ByteArray? = when {
+                        url.startsWith("http") -> Net.client.newCall(Request.Builder().url(url).build()).execute().use { it.body?.bytes() }
+                        url.startsWith("data:") -> Base64.decode(url.substringAfter(","), Base64.DEFAULT)
+                        url.length > 200 && !url.contains(' ') -> Base64.decode(url, Base64.DEFAULT)
+                        else -> null
+                    }
+                    val bmp = bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } ?: continue
+                    icons.value = icons.value + (a.id to bmp.asImageBitmap())
+                } catch (_: Exception) { }
+            }
+        }
+    }
+
+    fun submitPin(code: String) {
+        val d = driver ?: return
+        viewModelScope.launch {
+            if (d.submitPin(code)) {
+                pin.value = null
+                current.value?.let { select(it) }
+            } else {
+                pin.value = pin.value?.copy(wrong = true)
+            }
+        }
+    }
+
+    fun resendPin() {
+        val d = driver ?: return
+        viewModelScope.launch { d.retryPin(); pin.value = pin.value?.copy(wrong = false) }
+    }
+
+    fun dismissPin() { pin.value = null }
 
     fun key(k: Key) {
         // Power while the TV is unreachable = try Wake-on-LAN (needs the TV's MAC, known after the first connection).
@@ -71,18 +141,18 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
         }
         driver?.key(k)
     }
+
     fun input(i: Int) { driver?.setInput(i) }
     fun text(s: String) { driver?.sendText(s) }
-    fun launch(app: AppEntry) {
-        val ok = driver?.launch(app) ?: false
-        if (!ok) toast.tryEmit("${app.name} isn't available on this TV yet")
+    fun launch(app: TvApp) {
+        if (driver?.launch(app) != true) toast.tryEmit("${app.name} can't be opened on this TV")
     }
 
     fun scan() {
         if (scanning.value) return
         viewModelScope.launch {
             scanning.value = true
-            found.value = Discovery.scan(getApplication<Application>())
+            found.value = Discovery.scan(getApplication())
             scanning.value = false
         }
     }
@@ -103,5 +173,5 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
         store.saveInput(index, c)
     }
 
-    override fun onCleared() { loop?.cancel(); driver?.close() }
+    override fun onCleared() { loop?.cancel(); iconJob?.cancel(); driver?.close() }
 }

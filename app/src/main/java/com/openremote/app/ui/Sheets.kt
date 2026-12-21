@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.openremote.app.PinRequest
 import com.openremote.app.model.*
 
 @Composable
@@ -102,7 +103,7 @@ fun AddIpDialog(onAdd: (String, Brand) -> Unit, onDismiss: () -> Unit) {
 }
 
 @Composable
-fun AppsSheet(onPick: (AppEntry) -> Unit, onDismiss: () -> Unit) {
+fun AppsSheet(apps: List<TvApp>, icons: Map<String, androidx.compose.ui.graphics.ImageBitmap>, onPick: (TvApp) -> Unit, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Panel) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(4),
@@ -110,11 +111,46 @@ fun AppsSheet(onPick: (AppEntry) -> Unit, onDismiss: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(Catalog.all) { app ->
-                Tile(Modifier, Color(app.color), height = 58.dp, onClick = { onPick(app) }) { AppContent(app, true) }
-            }
+            items(apps) { app -> AppTile(Modifier, app, icons[app.id], true) { onPick(app) } }
         }
     }
+}
+
+/** Asks for the pairing code the TV is showing. */
+@Composable
+fun PinDialog(req: PinRequest, onSubmit: (String) -> Unit, onResend: () -> Unit, onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    LaunchedEffect(req.wrong) { if (req.wrong) text = "" }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Pair with ${req.tvName}") },
+        text = {
+            Column {
+                Text(
+                    if (req.wrong) "That code didn't work. Check the TV for the new one." else "Type the ${req.digits}-character code now showing on your TV. You only need to do this once.",
+                    color = if (req.wrong) Danger else Dim
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it.filter { c -> c.isLetterOrDigit() }.take(req.digits).uppercase() },
+                    singleLine = true,
+                    modifier = Modifier.focusRequester(focus),
+                    label = { Text("Code") },
+                    keyboardOptions = KeyboardOptions(keyboardType = if (req.hex) KeyboardType.Ascii else KeyboardType.Number)
+                )
+            }
+        },
+        confirmButton = { TextButton(enabled = text.length == req.digits, onClick = { onSubmit(text) }) { Text("Pair") } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onResend) { Text("Show code again") }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        }
+    )
 }
 
 @Composable
@@ -202,7 +238,7 @@ fun ChannelsSheet(onDigit: (String) -> Unit, send: (Key) -> Unit, onDismiss: () 
 fun TvInfoDialog(tv: Tv?, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("TV settings") },
+        title = { Text("TV info") },
         text = {
             if (tv == null) Text("No TV selected yet.", color = Dim)
             else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

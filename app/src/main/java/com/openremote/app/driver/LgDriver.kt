@@ -145,9 +145,29 @@ class LgDriver(override var tv: Tv, private val store: TvStore) : BaseDriver() {
         }
     }
 
-    override fun launch(app: AppEntry): Boolean {
-        val id = app.lgId ?: return false
-        fire("ssap://system.launcher/launch", JSONObject().put("id", id))
+    override suspend fun listApps(): List<TvApp> = withContext(Dispatchers.IO) {
+        val list = ArrayList<TvApp>()
+        try {
+            val arr = request("ssap://com.webos.applicationManager/listLaunchPoints")
+                ?.optJSONObject("payload")?.optJSONArray("launchPoints")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val id = o.optString("appId").ifBlank { o.optString("id") }
+                    val title = o.optString("title")
+                    val icon = o.optString("largeIcon").ifBlank { o.optString("icon") }
+                    if (id.isNotBlank() && title.isNotBlank()) {
+                        list.add(TvApp(id, title, if (icon.startsWith("http")) icon else null))
+                    }
+                }
+            }
+        } catch (_: Exception) { }
+        if (list.isEmpty()) Catalog.all.filter { it.lgId != null }.forEach { list.add(TvApp(it.lgId!!, it.name)) }
+        list
+    }
+
+    override fun launch(app: TvApp): Boolean {
+        fire("ssap://system.launcher/launch", JSONObject().put("id", app.id))
         return true
     }
 

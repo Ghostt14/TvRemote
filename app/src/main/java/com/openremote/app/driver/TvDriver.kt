@@ -12,11 +12,19 @@ import kotlinx.coroutines.channels.Channel
  */
 interface TvDriver {
     var tv: Tv
+    /** Called by a driver to say something to the user (shown as a short toast). */
+    var notify: (String) -> Unit
     suspend fun connect(): ConnState
     suspend fun ping(): Boolean
     suspend fun fetchInfo(): Tv
+    /** Apps really installed on the TV (empty if the TV can't tell us). */
+    suspend fun listApps(): List<TvApp> = emptyList()
+    /** Submit a pairing code. Returns true when pairing worked. */
+    suspend fun submitPin(pin: String): Boolean = false
+    /** Ask the TV to show a fresh pairing code. */
+    suspend fun retryPin() { }
     fun key(key: Key)
-    fun launch(app: AppEntry): Boolean
+    fun launch(app: TvApp): Boolean
     /** 1..4 = HDMI 1..4, 5 = tuner, 6 = AV */
     fun setInput(index: Int)
     fun sendText(text: String)
@@ -24,6 +32,8 @@ interface TvDriver {
 }
 
 abstract class BaseDriver : TvDriver {
+    override var notify: (String) -> Unit = { }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val queue = Channel<suspend () -> Unit>(Channel.UNLIMITED)
 
@@ -48,7 +58,8 @@ object DriverFactory {
         Brand.ROKU -> RokuDriver(tv)
         Brand.SAMSUNG -> SamsungDriver(tv, store)
         Brand.LG -> LgDriver(tv, store)
-        Brand.FIRE_TV -> FireTvDriver(tv, ctx.applicationContext)
+        Brand.FIRE_TV -> FireTvDriver(tv, ctx.applicationContext, store)
+        Brand.ANDROID_TV -> AndroidTvDriver(tv, ctx.applicationContext, store)
         else -> StubDriver(tv)
     }
 }

@@ -50,6 +50,8 @@ fun defaultInput(i: Int) = when (i) {
 sealed interface ConnState {
     object Idle : ConnState
     object Connecting : ConnState
+    /** The TV is showing a pairing code; ask the user for it. hex = letters A-F allowed. */
+    data class NeedsPin(val digits: Int, val hex: Boolean) : ConnState
     data class Connected(val note: String) : ConnState
     data class Failed(val reason: String) : ConnState
 }
@@ -63,25 +65,34 @@ data class AppEntry(
     val icon: Int? = null,
     val samsungId: String? = null,
     val lgId: String? = null,
-    val fireTvPkg: String? = null
+    val fireTvPkg: String? = null,
+    val appLink: String? = null
+)
+
+/** An app that is really installed on the connected TV. */
+data class TvApp(
+    val id: String,
+    val name: String,
+    val iconUrl: String? = null,
+    val extra: String = ""
 )
 
 object Catalog {
     val netflix = AppEntry("Netflix", 0xFFE50914, "12", "com.netflix.ninja", R.drawable.si_netflix,
-        samsungId = "11101200001", lgId = "netflix")
+        samsungId = "11101200001", lgId = "netflix", appLink = "https://www.netflix.com/title")
     val youtube = AppEntry("YouTube", 0xFFFF0000, "837", "com.google.android.youtube.tv", R.drawable.si_youtube,
-        samsungId = "111299001912", lgId = "youtube.leanback.v4", fireTvPkg = "com.amazon.firetv.youtube")
+        samsungId = "111299001912", lgId = "youtube.leanback.v4", fireTvPkg = "com.amazon.firetv.youtube", appLink = "https://www.youtube.com")
     val prime = AppEntry("Prime Video", 0xFF00A8E1, "13", "com.amazon.amazonvideo.livingroom", R.drawable.si_primevideo,
-        samsungId = "3201910019365", lgId = "amazon", fireTvPkg = "com.amazon.firebat")
+        samsungId = "3201910019365", lgId = "amazon", fireTvPkg = "com.amazon.firebat", appLink = "https://app.primevideo.com")
     val disney = AppEntry("Disney+", 0xFF113CCF, "291097", "com.disney.disneyplus",
-        samsungId = "3201901017640", lgId = "com.disney.disneyplus-prod")
+        samsungId = "3201901017640", lgId = "com.disney.disneyplus-prod", appLink = "https://www.disneyplus.com")
     val spotify = AppEntry("Spotify", 0xFF1DB954, "22297", "com.spotify.tv.android", R.drawable.si_spotify,
-        samsungId = "3201606009684", lgId = "spotify-beehive")
+        samsungId = "3201606009684", lgId = "spotify-beehive", appLink = "https://open.spotify.com")
 
     val featured = listOf(netflix, youtube, prime, disney, spotify)
 
     val all = featured + listOf(
-        AppEntry("Hulu", 0xFF1CE783, "2285", "com.hulu.plus", R.drawable.si_hulu, samsungId = "3201601007625", lgId = "hulu"),
+        AppEntry("Hulu", 0xFF1CE783, "2285", "com.hulu.plus", R.drawable.si_hulu, samsungId = "3201601007625", lgId = "hulu", appLink = "https://www.hulu.com"),
         AppEntry("Max", 0xFF5822B4, "61322", "com.wbd.stream", R.drawable.si_max),
         AppEntry("Plex", 0xFFE5A00D, "13535", "com.plexapp.android", R.drawable.si_plex, samsungId = "3201512006963"),
         AppEntry("Apple TV", 0xFF555555, "551012", null, R.drawable.si_appletv, samsungId = "3201807016597", lgId = "com.apple.appletv"),
@@ -92,4 +103,23 @@ object Catalog {
         AppEntry("Crunchyroll", 0xFFF47521, "2595", null, R.drawable.si_crunchyroll),
         AppEntry("Twitch", 0xFF9146FF, "50539", null, R.drawable.si_twitch)
     )
+
+    private fun norm(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+
+    /** Finds our logo/colour for an app name reported by a TV. */
+    fun match(name: String): AppEntry? {
+        val n = norm(name)
+        if (n.isEmpty()) return null
+        return all.firstOrNull { norm(it.name) == n }
+            ?: all.firstOrNull { val c = norm(it.name); n.length >= 5 && (n.startsWith(c) || c.startsWith(n)) }
+    }
+
+    fun byPackage(pkg: String): AppEntry? = all.firstOrNull { it.androidPkg == pkg || it.fireTvPkg == pkg }
+
+    /** Popular apps first. */
+    fun rank(name: String): Int {
+        val m = match(name) ?: return 1000
+        val i = featured.indexOf(m)
+        return if (i >= 0) i else 100 + all.indexOf(m)
+    }
 }

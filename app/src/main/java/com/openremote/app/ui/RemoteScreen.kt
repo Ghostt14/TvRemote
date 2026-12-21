@@ -1,6 +1,7 @@
 package com.openremote.app.ui
 
 import android.widget.Toast
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -25,6 +26,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -41,6 +43,9 @@ fun RemoteApp(vm: RemoteViewModel) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val inputs by vm.inputs.collectAsStateWithLifecycle()
     val scanning by vm.scanning.collectAsStateWithLifecycle()
+    val apps by vm.apps.collectAsStateWithLifecycle()
+    val icons by vm.icons.collectAsStateWithLifecycle()
+    val pin by vm.pin.collectAsStateWithLifecycle()
 
     val ctx = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -110,17 +115,20 @@ fun RemoteApp(vm: RemoteViewModel) {
             }
         }
 
-        Spacer(Modifier.height(18.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Catalog.featured.forEach { app ->
-                Tile(Modifier.weight(1f), Color(app.color), onClick = { tick(); vm.launch(app) }) { AppContent(app, false) }
-            }
-            Tile(Modifier.weight(1f), Panel, onClick = { showApps = true }) {
-                Icon(Icons.Default.Apps, "More apps", tint = Color.White)
+        if (apps.isNotEmpty()) {
+            Spacer(Modifier.height(18.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                apps.take(5).forEach { app ->
+                    AppTile(Modifier.weight(1f), app, icons[app.id], false) { tick(); vm.launch(app) }
+                }
+                repeat(5 - minOf(5, apps.size)) { Spacer(Modifier.weight(1f)) }
+                Tile(Modifier.weight(1f), Panel, onClick = { showApps = true }) {
+                    Icon(Icons.Default.Apps, "More apps", tint = Color.White)
+                }
             }
         }
 
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(32.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             (1..4).forEach { i ->
                 Tile(Modifier.weight(1f), Panel, onClick = { tick(); vm.input(i) }, onLong = { editInput = i }) {
@@ -146,7 +154,10 @@ fun RemoteApp(vm: RemoteViewModel) {
         onAdd = { ip, brand -> vm.addManual(ip, brand); showAddIp = false; showPicker = false },
         onDismiss = { showAddIp = false }
     )
-    if (showApps) AppsSheet(onPick = { vm.launch(it); showApps = false }, onDismiss = { showApps = false })
+    if (showApps) AppsSheet(apps, icons, onPick = { vm.launch(it); showApps = false }, onDismiss = { showApps = false })
+    pin?.let { req ->
+        PinDialog(req, onSubmit = { vm.submitPin(it) }, onResend = { vm.resendPin() }, onDismiss = { vm.dismissPin() })
+    }
     if (showInputs) InputsSheet(inputs, onPick = { vm.input(it); showInputs = false }, onLong = { editInput = it }, onDismiss = { showInputs = false })
     if (showChannels) ChannelsSheet(onDigit = { vm.text(it) }, send = send) { showChannels = false }
     if (showSettings) SettingsSheet(settings, vm::setSettings) { showSettings = false }
@@ -176,7 +187,7 @@ private fun TopBar(tv: Tv?, onPower: () -> Unit, onPick: () -> Unit, onInfo: () 
                 Icon(Icons.Default.MoreVert, "Menu", tint = Color.White)
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text("TV settings") }, leadingIcon = { Icon(Icons.Default.Tv, null) }, onClick = { menu = false; onInfo() })
+                DropdownMenuItem(text = { Text("TV info") }, leadingIcon = { Icon(Icons.Default.Tv, null) }, onClick = { menu = false; onInfo() })
                 DropdownMenuItem(text = { Text("App settings") }, leadingIcon = { Icon(Icons.Default.Settings, null) }, onClick = { menu = false; onSettings() })
             }
         }
@@ -233,12 +244,27 @@ fun Tile(
     )
 }
 
+private val fallbackColors = listOf(0xFF3B5BDB, 0xFF0CA678, 0xFFE8590C, 0xFF9C36B5, 0xFFC2255C, 0xFF1098AD)
+
+/** A small rectangle for an installed app: its real icon if the TV gave one, else our logo, else a letter. */
 @Composable
-fun AppContent(app: AppEntry, showName: Boolean) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        if (app.icon != null) Icon(painterResource(app.icon), app.name, tint = Color.White, modifier = Modifier.size(22.dp))
-        else Text(app.name.first().toString() + if (app.name.endsWith("+")) "+" else "", color = Color.White, fontSize = 18.sp)
-        if (showName) Text(app.name, color = Color.White, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+fun AppTile(modifier: Modifier, app: TvApp, icon: androidx.compose.ui.graphics.ImageBitmap?, showName: Boolean, onClick: () -> Unit) {
+    val entry = Catalog.match(app.name)
+    val color = when {
+        icon != null -> Panel2
+        entry != null -> Color(entry.color)
+        else -> Color(fallbackColors[(app.name.hashCode() and 0x7FFFFFFF) % fallbackColors.size])
+    }
+    Tile(modifier, color, height = if (showName) 58.dp else 42.dp, onClick = onClick) {
+        if (icon != null) {
+            Image(icon, app.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        } else {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                if (entry?.icon != null) Icon(painterResource(entry.icon), app.name, tint = Color.White, modifier = Modifier.size(22.dp))
+                else Text(app.name.take(1).uppercase(), color = Color.White, fontSize = 18.sp)
+                if (showName) Text(app.name, color = Color.White, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 }
 

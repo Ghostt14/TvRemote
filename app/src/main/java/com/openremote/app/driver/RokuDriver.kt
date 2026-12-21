@@ -70,9 +70,21 @@ class RokuDriver(override var tv: Tv) : BaseDriver() {
 
     override fun key(key: Key) = enqueue { http("POST", "/keypress/${ecp(key)}", 800) }
 
-    override fun launch(app: AppEntry): Boolean {
-        val id = app.rokuId ?: return false
-        enqueue { http("POST", "/launch/$id", 2000) }
+    override suspend fun listApps(): List<TvApp> = withContext(Dispatchers.IO) {
+        try {
+            val xml = http("GET", "/query/apps", 3000)
+            Regex("<app id=\"([^\"]+)\"([^>]*)>(.*?)</app>", RegexOption.DOT_MATCHES_ALL).findAll(xml)
+                .filter { it.groupValues[2].contains("type=\"appl\"") }
+                .map {
+                    val id = it.groupValues[1]
+                    val name = it.groupValues[3].trim().replace("&amp;", "&").replace("&apos;", "'").replace("&quot;", "\"")
+                    TvApp(id, name, "http://${tv.ip}:8060/query/icon/$id")
+                }.toList()
+        } catch (e: Exception) { emptyList() }
+    }
+
+    override fun launch(app: TvApp): Boolean {
+        enqueue { http("POST", "/launch/${app.id}", 2000) }
         return true
     }
 

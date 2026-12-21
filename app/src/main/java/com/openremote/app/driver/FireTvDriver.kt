@@ -169,7 +169,8 @@ class FireTvDriver(override var tv: Tv, private val ctx: Context, private val st
             Key.MUTE -> adbKeys.trySend(164)
             Key.CH_UP -> adbKeys.trySend(166)
             Key.CH_DOWN -> adbKeys.trySend(167)
-            Key.MIC -> notify("Voice isn't supported on Fire TV yet")
+            Key.MENU -> post("/v1/FireTV?action=menu")
+            Key.MIC -> adbKeys.trySend(231)
         }
     }
 
@@ -178,8 +179,10 @@ class FireTvDriver(override var tv: Tv, private val ctx: Context, private val st
         return true
     }
 
-    /** Fire TV sticks have no selectable inputs. */
-    override fun setInput(index: Int) { }
+    /** Only Fire TV Edition TVs have inputs; this uses ADB like volume does. */
+    override fun setInput(index: Int) {
+        adbKeys.trySend(when (index) { in 1..4 -> 242 + index; 5 -> 170; else -> 247 })
+    }
 
     override fun sendText(text: String) {
         enqueue { call("POST", "/v1/FireTV/keyboard", JSONObject().put("text", text).toString()) }

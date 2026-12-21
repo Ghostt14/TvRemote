@@ -27,49 +27,52 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openremote.app.PinRequest
 import com.openremote.app.model.*
 
+/** Bottom sheet that opens straight to full height with a slim handle (the default one wastes a lot of space). */
+@Composable
+fun AppSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Panel,
+        dragHandle = {
+            Box(Modifier.padding(top = 8.dp, bottom = 2.dp).size(width = 32.dp, height = 3.dp).clip(RoundedCornerShape(2.dp)).background(Panel2))
+        },
+        content = content
+    )
+}
+
 @Composable
 fun TvPickerSheet(
     tvs: List<Tv>, current: Tv?, scanning: Boolean,
-    onSelect: (Tv) -> Unit, onScan: () -> Unit, onAddIp: () -> Unit, onDemo: () -> Unit, onDismiss: () -> Unit
+    onSelect: (Tv) -> Unit, onAddIp: () -> Unit, onDemo: () -> Unit, onDismiss: () -> Unit
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Panel) {
-        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState())) {
-            Text("TVs in the Same Network", fontSize = 20.sp)
-            Spacer(Modifier.height(8.dp))
+    AppSheet(onDismiss) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp).verticalScroll(rememberScrollState())) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("TVs in the Same Network", fontSize = 17.sp, modifier = Modifier.weight(1f))
+                if (scanning) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                TextButton(onClick = onDemo, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Demo", fontSize = 13.sp) }
+                TextButton(onClick = onAddIp, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Add IP", fontSize = 13.sp) }
+            }
             if (tvs.isEmpty()) {
-                Row(Modifier.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (scanning) {
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Text("Looking for TVs…", color = Dim)
-                    } else {
-                        Text("No TVs found. Make sure the TV is on and on this Wi-Fi, or add it by IP.", color = Dim)
-                    }
-                }
+                Text("Looking for TVs… make sure the TV is on and on this Wi-Fi.", color = Dim, fontSize = 13.sp, modifier = Modifier.padding(vertical = 10.dp))
             }
             tvs.forEach { tv ->
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { onSelect(tv) }.padding(horizontal = 8.dp),
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onSelect(tv) }.padding(horizontal = 6.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.Tv, null, tint = Dim)
-                    Column(Modifier.weight(1f).padding(12.dp)) {
-                        Text(tv.name, maxLines = 1)
-                        Text("${tv.brand.label} · ${tv.ip}", color = Dim, fontSize = 12.sp)
-                    }
-                    if (tv.id == current?.id) Icon(Icons.Default.Check, "Selected", tint = Accent)
+                    Icon(Icons.Default.Tv, null, tint = Dim, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text("${tv.name} · ${tv.brand.label} · ${tv.ip}", fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    if (tv.id == current?.id) Icon(Icons.Default.Check, "Selected", tint = Accent, modifier = Modifier.size(18.dp))
                 }
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = onScan, enabled = !scanning) { Text(if (scanning) "Scanning…" else "Scan again") }
-                OutlinedButton(onClick = onAddIp) { Text("Add by IP") }
-                TextButton(onClick = onDemo) { Text("Demo TV") }
             }
         }
     }
@@ -104,7 +107,7 @@ fun AddIpDialog(onAdd: (String, Brand) -> Unit, onDismiss: () -> Unit) {
 
 @Composable
 fun AppsSheet(apps: List<TvApp>, icons: Map<String, androidx.compose.ui.graphics.ImageBitmap>, onPick: (TvApp) -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Panel) {
+    AppSheet(onDismiss) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(4),
             modifier = Modifier.heightIn(max = 460.dp).padding(horizontal = 16.dp).padding(bottom = 24.dp),
@@ -155,7 +158,7 @@ fun PinDialog(req: PinRequest, onSubmit: (String) -> Unit, onResend: () -> Unit,
 
 @Composable
 fun InputsSheet(inputs: Map<Int, InputConfig>, onPick: (Int) -> Unit, onLong: (Int) -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Panel) {
+    AppSheet(onDismiss) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(4),
             modifier = Modifier.heightIn(max = 460.dp).padding(horizontal = 16.dp).padding(bottom = 24.dp),
@@ -210,31 +213,6 @@ fun InputEditDialog(index: Int, current: InputConfig, onSave: (InputConfig) -> U
 }
 
 @Composable
-fun ChannelsSheet(onDigit: (String) -> Unit, send: (Key) -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Panel) {
-        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("CH-", "0", "CH+")).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    row.forEach { label ->
-                        Box(
-                            Modifier.weight(1f).height(58.dp).clip(RoundedCornerShape(18.dp)).background(Panel2)
-                                .clickable {
-                                    when (label) {
-                                        "CH-" -> send(Key.CH_DOWN)
-                                        "CH+" -> send(Key.CH_UP)
-                                        else -> onDigit(label)
-                                    }
-                                },
-                            contentAlignment = Alignment.Center
-                        ) { Text(label, fontSize = 20.sp) }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 fun TvInfoDialog(tv: Tv?, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -262,7 +240,7 @@ private fun InfoRow(label: String, value: String) {
 }
 
 @Composable
-fun KeyboardDialog(onSend: (String) -> Unit, onEnter: () -> Unit, onDismiss: () -> Unit) {
+fun KeyboardDialog(onSend: (String) -> Unit, onDismiss: () -> Unit) {
     var text by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
@@ -275,19 +253,14 @@ fun KeyboardDialog(onSend: (String) -> Unit, onEnter: () -> Unit, onDismiss: () 
                 modifier = Modifier.focusRequester(focus), label = { Text("Text to send") }
             )
         },
-        confirmButton = {
-            Row {
-                TextButton(onClick = { onEnter() }) { Text("OK key") }
-                TextButton(onClick = { if (text.isNotEmpty()) { onSend(text); text = "" } }) { Text("Send") }
-            }
-        },
+        confirmButton = { TextButton(onClick = { if (text.isNotEmpty()) { onSend(text); text = "" } }) { Text("Send") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
     )
 }
 
 @Composable
 fun SettingsSheet(s: Settings, onChange: (Settings) -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Panel) {
+    AppSheet(onDismiss) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 28.dp).verticalScroll(rememberScrollState())) {
             Text("App settings", fontSize = 20.sp)
             Spacer(Modifier.height(8.dp))

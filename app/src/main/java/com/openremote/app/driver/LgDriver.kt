@@ -141,7 +141,8 @@ class LgDriver(override var tv: Tv, private val store: TvStore) : BaseDriver() {
             Key.CH_UP -> fire("ssap://tv/channelUp")
             Key.CH_DOWN -> fire("ssap://tv/channelDown")
             Key.POWER -> fire("ssap://system/turnOff")
-            Key.MIC -> { }
+            Key.MENU -> button("MENU")
+            Key.MIC -> notify("This TV has no voice assistant key we can reach")
         }
     }
 

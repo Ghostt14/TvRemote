@@ -82,7 +82,7 @@ class SamsungDriver(override var tv: Tv, private val store: TvStore) : BaseDrive
         Key.UP -> "KEY_UP"; Key.DOWN -> "KEY_DOWN"; Key.LEFT -> "KEY_LEFT"; Key.RIGHT -> "KEY_RIGHT"
         Key.OK -> "KEY_ENTER"; Key.BACK -> "KEY_RETURN"; Key.HOME -> "KEY_HOME"; Key.MUTE -> "KEY_MUTE"
         Key.VOL_UP -> "KEY_VOLUP"; Key.VOL_DOWN -> "KEY_VOLDOWN"; Key.CH_UP -> "KEY_CHUP"; Key.CH_DOWN -> "KEY_CHDOWN"
-        Key.POWER -> "KEY_POWER"; Key.MIC -> "KEY_BT_VOICE"
+        Key.POWER -> "KEY_POWER"; Key.MIC -> "KEY_BT_VOICE"; Key.MENU -> "KEY_MENU"
     }
 
     private fun sendKey(c: String) {
@@ -121,8 +121,10 @@ class SamsungDriver(override var tv: Tv, private val store: TvStore) : BaseDrive
         return true
     }
 
-    /** Samsung has no "go to HDMI n" command, so this opens/cycles the source list. */
-    override fun setInput(index: Int) = sendKey(if (index == 5) "KEY_TV" else if (index == 6) "KEY_AV1" else "KEY_HDMI")
+    /** Direct HDMI keys; some Samsung models ignore them. */
+    override fun setInput(index: Int) = sendKey(
+        when (index) { in 1..4 -> "KEY_HDMI$index"; 5 -> "KEY_TV"; else -> "KEY_AV1" }
+    )
 
     override fun sendText(text: String) {
         val b64 = Base64.encodeToString(text.toByteArray(), Base64.NO_WRAP)

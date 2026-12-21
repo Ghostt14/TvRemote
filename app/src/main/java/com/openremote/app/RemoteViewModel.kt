@@ -45,6 +45,7 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
     private var driver: TvDriver? = null
     private var loop: Job? = null
     private var iconJob: Job? = null
+    private var scanJob: Job? = null
     private var lastFail: String? = null
 
     init {
@@ -148,13 +149,25 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
         if (driver?.launch(app) != true) toast.tryEmit("${app.name} can't be opened on this TV")
     }
 
-    fun scan() {
-        if (scanning.value) return
-        viewModelScope.launch {
-            scanning.value = true
-            found.value = Discovery.scan(getApplication())
-            scanning.value = false
+    /** Scans repeatedly while the finder is open, adding TVs as they appear. */
+    fun startScan() {
+        if (scanJob?.isActive == true) return
+        found.value = emptyList()
+        scanJob = viewModelScope.launch {
+            while (isActive) {
+                scanning.value = true
+                val result = Discovery.scan(getApplication<Application>())
+                val known = found.value.map { it.id }.toSet()
+                found.value = found.value + result.filter { it.id !in known }
+                scanning.value = false
+                delay(1200)
+            }
         }
+    }
+
+    fun stopScan() {
+        scanJob?.cancel()
+        scanning.value = false
     }
 
     fun addManual(ip: String, brand: Brand) {
@@ -173,5 +186,5 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
         store.saveInput(index, c)
     }
 
-    override fun onCleared() { loop?.cancel(); iconJob?.cancel(); driver?.close() }
+    override fun onCleared() { loop?.cancel(); iconJob?.cancel(); scanJob?.cancel(); driver?.close() }
 }

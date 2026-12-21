@@ -30,13 +30,13 @@ A free, open-source universal TV remote for Android. One app, any TV on your Wi-
 | LG webOS | Experimental (unsigned pairing). *Untested.* |
 | Vizio | Detected only |
 | Power on | Wake-on-LAN once the TV's MAC is known |
-| Voice typing | Planned |
+| Voice assistant button | Sends the TV's assistant key (Google Assistant, Bixby, Alexa where the TV allows it). Voice-to-text: use your phone keyboard's mic |
 
 ## Get the APK
 
 1. Push this repo to GitHub.
 2. Open the **Actions** tab, select the latest **Build APK** run.
-3. Download the **OpenRemote-debug-apk** artifact, unzip it, and install the `.apk` on your phone.
+3. Download the **OpenRemote-apk** artifact, unzip it, and install the `.apk` on your phone.
 
 You can also run it by hand with **Actions → Build APK → Run workflow**.
 

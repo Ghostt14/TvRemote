@@ -59,7 +59,6 @@ fun RemoteApp(vm: RemoteViewModel) {
     var showSettings by remember { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
     var showKeyboard by remember { mutableStateOf(false) }
-    var showChannels by remember { mutableStateOf(false) }
     var showAddIp by remember { mutableStateOf(false) }
     var editInput by remember { mutableStateOf<Int?>(null) }
 
@@ -72,8 +71,8 @@ fun RemoteApp(vm: RemoteViewModel) {
     }
     // Only when there is no remembered TV: open the finder straight away.
     LaunchedEffect(Unit) { if (vm.current.value == null) showPicker = true }
-    // Opening the finder always means "show me what's on the network now".
-    LaunchedEffect(showPicker) { if (showPicker) vm.scan() }
+    // The finder scans only while it is open; once a TV is picked there's no reason to keep looking.
+    LaunchedEffect(showPicker) { if (showPicker) vm.startScan() else vm.stopScan() }
 
     Column(
         Modifier
@@ -90,9 +89,9 @@ fun RemoteApp(vm: RemoteViewModel) {
             onInfo = { showInfo = true },
             onSettings = { showSettings = true }
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         ModeToggle(mode) { mode = it }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
         PadArea(mode, settings, send, tick)
         Spacer(Modifier.height(14.dp))
 
@@ -102,13 +101,10 @@ fun RemoteApp(vm: RemoteViewModel) {
                 Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     KeyBtn(Modifier.weight(1f).fillMaxHeight(), Icons.AutoMirrored.Filled.ArrowBack, "Back") { tick(); send(Key.BACK) }
                     KeyBtn(Modifier.weight(1f).fillMaxHeight(), Icons.Default.Home, "Home") { tick(); send(Key.HOME) }
-                    KeyBtn(Modifier.weight(1f).fillMaxHeight(), Icons.Default.Mic, "Voice") {
-                        tick(); send(Key.MIC)
-                        Toast.makeText(ctx, "Assistant key sent. Voice typing is coming soon.", Toast.LENGTH_SHORT).show()
-                    }
+                    KeyBtn(Modifier.weight(1f).fillMaxHeight(), Icons.Default.Mic, "Voice assistant") { tick(); send(Key.MIC) }
                 }
                 Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    KeyBtn(Modifier.weight(1f).fillMaxHeight(), Icons.Default.Dialpad, "Channels") { showChannels = true }
+                    KeyBtn(Modifier.weight(1f).fillMaxHeight(), Icons.Default.Menu, "Menu") { tick(); send(Key.MENU) }
                     KeyBtn(Modifier.weight(1f).fillMaxHeight(), Icons.Default.Keyboard, "Keyboard") { showKeyboard = true }
                     KeyBtn(Modifier.weight(1f).fillMaxHeight(), Icons.AutoMirrored.Filled.VolumeOff, "Mute") { tick(); send(Key.MUTE) }
                 }
@@ -116,19 +112,19 @@ fun RemoteApp(vm: RemoteViewModel) {
         }
 
         if (apps.isNotEmpty()) {
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(34.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                apps.take(5).forEach { app ->
+                apps.take(4).forEach { app ->
                     AppTile(Modifier.weight(1f), app, icons[app.id], false) { tick(); vm.launch(app) }
                 }
-                repeat(5 - minOf(5, apps.size)) { Spacer(Modifier.weight(1f)) }
+                repeat(4 - minOf(4, apps.size)) { Spacer(Modifier.weight(1f)) }
                 Tile(Modifier.weight(1f), Panel, onClick = { showApps = true }) {
                     Icon(Icons.Default.Apps, "More apps", tint = Color.White)
                 }
             }
         }
 
-        Spacer(Modifier.height(32.dp))
+        Spacer(Modifier.height(14.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             (1..4).forEach { i ->
                 Tile(Modifier.weight(1f), Panel, onClick = { tick(); vm.input(i) }, onLong = { editInput = i }) {
@@ -145,7 +141,6 @@ fun RemoteApp(vm: RemoteViewModel) {
     if (showPicker) TvPickerSheet(
         found, current, scanning,
         onSelect = { vm.select(it); showPicker = false },
-        onScan = { vm.scan() },
         onAddIp = { showAddIp = true },
         onDemo = { vm.addDemo(); showPicker = false },
         onDismiss = { showPicker = false }
@@ -159,10 +154,9 @@ fun RemoteApp(vm: RemoteViewModel) {
         PinDialog(req, onSubmit = { vm.submitPin(it) }, onResend = { vm.resendPin() }, onDismiss = { vm.dismissPin() })
     }
     if (showInputs) InputsSheet(inputs, onPick = { vm.input(it); showInputs = false }, onLong = { editInput = it }, onDismiss = { showInputs = false })
-    if (showChannels) ChannelsSheet(onDigit = { vm.text(it) }, send = send) { showChannels = false }
     if (showSettings) SettingsSheet(settings, vm::setSettings) { showSettings = false }
     if (showInfo) TvInfoDialog(current) { showInfo = false }
-    if (showKeyboard) KeyboardDialog(onSend = { vm.text(it) }, onEnter = { send(Key.OK) }) { showKeyboard = false }
+    if (showKeyboard) KeyboardDialog(onSend = { vm.text(it) }) { showKeyboard = false }
     editInput?.let { i ->
         InputEditDialog(i, inputs[i] ?: defaultInput(i), onSave = { vm.setInputConfig(i, it); editInput = null }) { editInput = null }
     }
@@ -196,22 +190,27 @@ private fun TopBar(tv: Tv?, onPower: () -> Unit, onPick: () -> Unit, onInfo: () 
 
 @Composable
 private fun ModeToggle(mode: ControlMode, onSelect: (ControlMode) -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Panel).padding(4.dp)) {
-        listOf(
-            Triple(ControlMode.DPAD, "D-pad", Icons.Default.Gamepad),
-            Triple(ControlMode.TRACKPAD, "Trackpad", Icons.Default.TouchApp),
-            Triple(ControlMode.GYRO, "Gyro", Icons.Default.Sensors)
-        ).forEach { (m, label, icon) ->
-            val sel = m == mode
-            Row(
-                Modifier.weight(1f).clip(RoundedCornerShape(18.dp))
-                    .background(if (sel) Accent else Color.Transparent)
-                    .clickable { onSelect(m) }.padding(vertical = 10.dp),
-                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(icon, null, tint = if (sel) Color(0xFF0B1020) else Dim, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(label, color = if (sel) Color(0xFF0B1020) else Dim, fontSize = 13.sp)
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Row(Modifier.clip(RoundedCornerShape(50)).background(Panel).padding(3.dp)) {
+            listOf(
+                Triple(ControlMode.DPAD, "D-pad", Icons.Default.Gamepad),
+                Triple(ControlMode.TRACKPAD, "Trackpad", Icons.Default.TouchApp),
+                Triple(ControlMode.GYRO, "Gyro", Icons.Default.Sensors)
+            ).forEach { (m, label, icon) ->
+                val sel = m == mode
+                Row(
+                    Modifier.clip(RoundedCornerShape(50))
+                        .background(if (sel) Accent else Color.Transparent)
+                        .clickable { onSelect(m) }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(icon, label, tint = if (sel) Color(0xFF0B1020) else Dim, modifier = Modifier.size(16.dp))
+                    if (sel) {
+                        Spacer(Modifier.width(5.dp))
+                        Text(label, color = Color(0xFF0B1020), fontSize = 12.sp)
+                    }
+                }
             }
         }
     }
@@ -227,7 +226,7 @@ private fun KeyBtn(modifier: Modifier, icon: ImageVector, label: String, onClick
 /** Small rectangular launcher tile. */
 @Composable
 fun Tile(
-    modifier: Modifier, color: Color, height: Dp = 42.dp,
+    modifier: Modifier, color: Color, height: Dp = 46.dp,
     onClick: () -> Unit, onLong: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -255,7 +254,7 @@ fun AppTile(modifier: Modifier, app: TvApp, icon: androidx.compose.ui.graphics.I
         entry != null -> Color(entry.color)
         else -> Color(fallbackColors[(app.name.hashCode() and 0x7FFFFFFF) % fallbackColors.size])
     }
-    Tile(modifier, color, height = if (showName) 58.dp else 42.dp, onClick = onClick) {
+    Tile(modifier, color, height = if (showName) 58.dp else 46.dp, onClick = onClick) {
         if (icon != null) {
             Image(icon, app.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         } else {

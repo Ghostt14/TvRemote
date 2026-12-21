@@ -14,6 +14,13 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.positionChange
+import kotlin.math.hypot
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -82,99 +89,128 @@ fun RepeatBox(
     ) { content(pressed) }
 }
 
-private fun dpadRegion(x: Float, y: Float, w: Float, h: Float): Key? {
+private fun dpadRegion(x: Float, y: Float, w: Float, h: Float): Key {
     val dx = x - w / 2f
     val dy = y - h / 2f
-    val r = kotlin.math.sqrt(dx * dx + dy * dy)
-    val outer = minOf(w, h) / 2f
-    return when {
-        r > outer -> null
-        r <= outer * 0.40f -> Key.OK
-        abs(dx) > abs(dy) -> if (dx > 0) Key.RIGHT else Key.LEFT
-        else -> if (dy > 0) Key.DOWN else Key.UP
-    }
+    if (kotlin.math.sqrt(dx * dx + dy * dy) <= minOf(w, h) * 0.22f) return Key.OK
+    return if (abs(dx) / w > abs(dy) / h) { if (dx > 0) Key.RIGHT else Key.LEFT } else { if (dy > 0) Key.DOWN else Key.UP }
 }
 
-/** Round pad split into four wedges (diagonal cuts) around a centre OK button; each wedge is one touch area. */
+/** Rounded-square pad cut into four wedges (cuts run to the corners) around a centre OK button. */
 @Composable
-fun DPad(size: androidx.compose.ui.unit.Dp, send: (Key) -> Unit, tick: () -> Unit) {
+fun DPad(width: androidx.compose.ui.unit.Dp, send: (Key) -> Unit, tick: () -> Unit) {
     var pressed by remember { mutableStateOf<Key?>(null) }
     val scope = rememberCoroutineScope()
     val curSend by rememberUpdatedState(send)
     val curTick by rememberUpdatedState(tick)
     Box(
         Modifier
-            .size(size)
-            .clip(CircleShape)
+            .width(width)
+            .height(width * 0.89f)
+            .clip(RoundedCornerShape(38.dp))
             .background(Panel)
             .pointerInput(Unit) {
                 val w = this.size.width.toFloat()
                 val h = this.size.height.toFloat()
                 detectTapGestures(onPress = { pos ->
                     val k = dpadRegion(pos.x, pos.y, w, h)
-                    if (k != null) {
-                        pressed = k
-                        curTick(); curSend(k)
-                        val job = if (k != Key.OK) scope.launch {
-                            delay(380)
-                            while (true) { curSend(k); delay(85) }
-                        } else null
-                        try { tryAwaitRelease() } finally { job?.cancel(); pressed = null }
-                    }
+                    pressed = k
+                    curTick(); curSend(k)
+                    val job = if (k != Key.OK) scope.launch {
+                        delay(350)
+                        while (true) { curSend(k); delay(80) }
+                    } else null
+                    try { tryAwaitRelease() } finally { job?.cancel(); pressed = null }
                 })
             }
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            val r = this.size.minDimension / 2f
+            val w = this.size.width
+            val h = this.size.height
             val c = center
-            val start = when (pressed) {
-                Key.UP -> 225f; Key.RIGHT -> 315f; Key.DOWN -> 45f; Key.LEFT -> 135f; else -> null
+            val tl = Offset(0f, 0f); val tr = Offset(w, 0f); val bl = Offset(0f, h); val br = Offset(w, h)
+            val wedge = when (pressed) {
+                Key.UP -> listOf(tl, tr); Key.DOWN -> listOf(bl, br)
+                Key.LEFT -> listOf(tl, bl); Key.RIGHT -> listOf(tr, br)
+                else -> null
             }
-            if (start != null) {
-                drawArc(
-                    color = Panel2, startAngle = start, sweepAngle = 90f, useCenter = true,
-                    topLeft = Offset(c.x - r, c.y - r), size = Size(2 * r, 2 * r)
-                )
+            if (wedge != null) {
+                val path = Path().apply {
+                    moveTo(c.x, c.y); lineTo(wedge[0].x, wedge[0].y); lineTo(wedge[1].x, wedge[1].y); close()
+                }
+                drawPath(path, Panel2)
             }
-            for (a in listOf(45.0, 135.0, 225.0, 315.0)) {
-                val d = Offset(Math.cos(Math.toRadians(a)).toFloat(), Math.sin(Math.toRadians(a)).toFloat())
-                drawLine(Panel2, c + d * (0.40f * r), c + d * r, strokeWidth = 2.dp.toPx())
+            val rr = 0.22f * minOf(w, h)
+            for (corner in listOf(tl, tr, bl, br)) {
+                val v = corner - c
+                val d = v / v.getDistance()
+                drawLine(Panel2, c + d * rr, corner, strokeWidth = 2.dp.toPx())
             }
-            drawCircle(if (pressed == Key.OK) Panel2 else Accent, radius = 0.40f * r, center = c)
+            drawCircle(if (pressed == Key.OK) Panel2 else Accent, radius = rr, center = c)
         }
-        val arrow = Modifier.size(38.dp)
-        Icon(Icons.Default.KeyboardArrowUp, "Up", tint = Color.White, modifier = arrow.align(Alignment.TopCenter).offset(y = size * 0.11f))
-        Icon(Icons.Default.KeyboardArrowDown, "Down", tint = Color.White, modifier = arrow.align(Alignment.BottomCenter).offset(y = -size * 0.11f))
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Left", tint = Color.White, modifier = arrow.align(Alignment.CenterStart).offset(x = size * 0.11f))
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Right", tint = Color.White, modifier = arrow.align(Alignment.CenterEnd).offset(x = -size * 0.11f))
-        Text("OK", color = if (pressed == Key.OK) Color.White else Color(0xFF0B1020), fontSize = 22.sp, modifier = Modifier.align(Alignment.Center))
+        val arrow = Modifier.size(36.dp)
+        Icon(Icons.Default.KeyboardArrowUp, "Up", tint = Color.White, modifier = Modifier.align(Alignment.TopCenter).padding(top = 14.dp).then(arrow))
+        Icon(Icons.Default.KeyboardArrowDown, "Down", tint = Color.White, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp).then(arrow))
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Left", tint = Color.White, modifier = Modifier.align(Alignment.CenterStart).padding(start = 14.dp).then(arrow))
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Right", tint = Color.White, modifier = Modifier.align(Alignment.CenterEnd).padding(end = 14.dp).then(arrow))
+        Text("OK", color = if (pressed == Key.OK) Color.White else Color(0xFF0B1020), fontSize = 20.sp, modifier = Modifier.align(Alignment.Center))
     }
 }
 
+private fun dirOf(x: Float, y: Float): Key =
+    if (abs(x) >= abs(y)) { if (x > 0) Key.RIGHT else Key.LEFT } else { if (y > 0) Key.DOWN else Key.UP }
+
+/**
+ * A quick flick sends exactly ONE key. Keep the finger moving past ~0.25 s and it turns into
+ * continuous scrolling (one key per step of movement). A tap is OK.
+ */
 @Composable
 fun TrackPad(modifier: Modifier, sens: Float, send: (Key) -> Unit, tick: () -> Unit) {
     Box(
         modifier
             .clip(RoundedCornerShape(30.dp))
             .background(Panel)
-            .pointerInput(Unit) { detectTapGestures(onTap = { tick(); send(Key.OK) }) }
             .pointerInput(sens) {
-                var ax = 0f
-                var ay = 0f
-                val step = 34.dp.toPx() / sens
-                detectDragGestures(onDragStart = { ax = 0f; ay = 0f }) { change, d ->
-                    change.consume()
-                    ax += d.x; ay += d.y
-                    if (abs(ax) >= abs(ay)) {
-                        while (abs(ax) >= step) { send(if (ax > 0) Key.RIGHT else Key.LEFT); tick(); ax -= step * sign(ax); ay = 0f }
-                    } else {
-                        while (abs(ay) >= step) { send(if (ay > 0) Key.DOWN else Key.UP); tick(); ay -= step * sign(ay); ax = 0f }
+                val tapSlop = 10.dp.toPx()
+                val flickMin = 16.dp.toPx()
+                val step = 46.dp.toPx() / sens
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var tx = 0f; var ty = 0f
+                    var ax = 0f; var ay = 0f
+                    var moved = false
+                    var continuous = false
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!ch.pressed) {
+                            if (!continuous) {
+                                if (!moved) { tick(); send(Key.OK) }
+                                else if (hypot(tx, ty) >= flickMin) { tick(); send(dirOf(tx, ty)) }
+                            }
+                            break
+                        }
+                        val d = ch.positionChange()
+                        tx += d.x; ty += d.y
+                        if (!moved && hypot(tx, ty) > tapSlop) moved = true
+                        if (moved) ch.consume()
+                        if (moved && !continuous && ch.uptimeMillis - down.uptimeMillis > 230) {
+                            continuous = true; ax = 0f; ay = 0f
+                        }
+                        if (continuous) {
+                            ax += d.x; ay += d.y
+                            if (abs(ax) >= abs(ay)) {
+                                while (abs(ax) >= step) { send(if (ax > 0) Key.RIGHT else Key.LEFT); tick(); ax -= step * sign(ax); ay = 0f }
+                            } else {
+                                while (abs(ay) >= step) { send(if (ay > 0) Key.DOWN else Key.UP); tick(); ay -= step * sign(ay); ax = 0f }
+                            }
+                        }
                     }
                 }
             },
         contentAlignment = Alignment.Center
     ) {
-        Text("Swipe to move\nTap to select", color = Dim, textAlign = TextAlign.Center, fontSize = 14.sp)
+        Text("Flick to move\nTap to select", color = Dim, textAlign = TextAlign.Center, fontSize = 14.sp)
     }
 }
 
@@ -240,32 +276,54 @@ fun GyroPad(modifier: Modifier, sens: Float, send: (Key) -> Unit, tick: () -> Un
     }
 }
 
-/** "Slider mode" for volume: the whole panel is the slider. Dragging fires fast up/down presses, then it settles back (we can't read the real level). */
+/**
+ * "Slider mode" for volume: the whole panel is the slider. A white slit follows your finger and every step
+ * fires one up/down press; it glides back to the middle on release (we can't read the real level).
+ */
 @Composable
 fun VolumeSlider(modifier: Modifier, send: (Key) -> Unit, tick: () -> Unit) {
-    val steps = 24
-    var frac by remember { mutableFloatStateOf(0.5f) }
+    var pos by remember { mutableFloatStateOf(0.5f) }
     var dragging by remember { mutableStateOf(false) }
     var h by remember { mutableIntStateOf(1) }
-    var lastStep by remember { mutableIntStateOf(steps / 2) }
-    val reset = { dragging = false; frac = 0.5f; lastStep = steps / 2 }
-    val shown by animateFloatAsState(frac, if (dragging) snap<Float>() else spring<Float>(), label = "vol")
+    val shown by animateFloatAsState(if (dragging) pos else 0.5f, if (dragging) snap<Float>() else spring<Float>(), label = "vol")
     Box(
         modifier
             .onSizeChanged { h = it.height.coerceAtLeast(1) }
             .pointerInput(Unit) {
-                detectVerticalDragGestures(onDragStart = { dragging = true }, onDragEnd = reset, onDragCancel = reset) { change, dy ->
-                    change.consume()
-                    frac = (frac - dy / h).coerceIn(0f, 1f)
-                    val s = (frac * steps).toInt()
-                    while (lastStep < s) { lastStep++; send(Key.VOL_UP); tick() }
-                    while (lastStep > s) { lastStep--; send(Key.VOL_DOWN); tick() }
+                val steps = 22
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    dragging = true
+                    pos = 0.5f
+                    var last = steps / 2
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!ch.pressed) break
+                        val dy = ch.positionChange().y
+                        if (dy != 0f) {
+                            ch.consume()
+                            pos = (pos - dy / h).coerceIn(0f, 1f)
+                            val s = (pos * steps).toInt()
+                            while (last < s) { last++; send(Key.VOL_UP); tick() }
+                            while (last > s) { last--; send(Key.VOL_DOWN); tick() }
+                        }
+                    }
+                    dragging = false
                 }
             }
     ) {
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(shown.coerceIn(0.02f, 1f)).background(Accent.copy(alpha = 0.40f)))
-        Icon(Icons.Default.KeyboardArrowUp, "Louder", tint = Color.White, modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp).size(30.dp))
-        Icon(Icons.Default.KeyboardArrowDown, "Quieter", tint = Color.White, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp).size(30.dp))
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(shown.coerceIn(0.01f, 1f)).background(Accent.copy(alpha = 0.28f)))
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .offset { IntOffset(0, -(shown * (h - 24)).roundToInt() - 10) }
+                .fillMaxWidth(0.55f)
+                .height(4.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(Color.White)
+        )
     }
 }
 
@@ -284,15 +342,15 @@ private fun UpDown(upKey: Key, downKey: Key, send: (Key) -> Unit, tick: () -> Un
     }
 }
 
-/** The big pad: D-pad, trackpad or gyro area. */
+/** The big pad: D-pad, trackpad or gyro area. All share one fixed-height slot so nothing below jumps. */
 @Composable
 fun PadArea(mode: ControlMode, settings: Settings, send: (Key) -> Unit, tick: () -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        val side = maxWidth.coerceAtMost(270.dp)
+    BoxWithConstraints(Modifier.fillMaxWidth().height(250.dp), contentAlignment = Alignment.Center) {
+        val w = maxWidth.coerceAtMost(280.dp)
         when (mode) {
-            ControlMode.DPAD -> DPad(side, send, tick)
-            ControlMode.TRACKPAD -> TrackPad(Modifier.fillMaxWidth().height(270.dp), settings.trackpadSens, send, tick)
-            ControlMode.GYRO -> GyroPad(Modifier.fillMaxWidth().height(270.dp), settings.gyroSens, send, tick)
+            ControlMode.DPAD -> DPad(w, send, tick)
+            ControlMode.TRACKPAD -> TrackPad(Modifier.width(w).height(190.dp), settings.trackpadSens, send, tick)
+            ControlMode.GYRO -> GyroPad(Modifier.width(w).height(190.dp), settings.gyroSens, send, tick)
         }
     }
 }
@@ -321,7 +379,9 @@ fun Rocker(
         scope.launch { prog.animateTo(target, tween(240)) }
         Unit
     }
-    Column(modifier.clip(RoundedCornerShape(26.dp)).background(Panel)) {
+    Column(
+        modifier.clip(RoundedCornerShape(26.dp)).drawBehind { drawRect(lerp(Panel, Color(0xFF080A0D), prog.value)) }
+    ) {
         Row(
             Modifier
                 .fillMaxWidth()

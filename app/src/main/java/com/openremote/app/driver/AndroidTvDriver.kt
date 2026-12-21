@@ -169,7 +169,7 @@ class AndroidTvDriver(override var tv: Tv, ctx: Context, private val store: TvSt
     private fun code(k: Key) = when (k) {
         Key.UP -> 19; Key.DOWN -> 20; Key.LEFT -> 21; Key.RIGHT -> 22; Key.OK -> 23
         Key.BACK -> 4; Key.HOME -> 3; Key.MUTE -> 164; Key.VOL_UP -> 24; Key.VOL_DOWN -> 25
-        Key.CH_UP -> 166; Key.CH_DOWN -> 167; Key.POWER -> 26; Key.MIC -> 84
+        Key.CH_UP -> 166; Key.CH_DOWN -> 167; Key.POWER -> 26; Key.MIC -> 231; Key.MENU -> 82
     }
 
     override fun key(key: Key) {
@@ -186,9 +186,10 @@ class AndroidTvDriver(override var tv: Tv, ctx: Context, private val store: TvSt
         return true
     }
 
-    /** Opens the TV's source picker. */
+    /** Direct input keys: HDMI 1-4, TV tuner, composite. */
     override fun setInput(index: Int) {
-        enqueue { send(remoteMsg { msg(10, Pb().varint(1, 178).varint(2, 3)) }) }
+        val c = when (index) { in 1..4 -> 242L + index; 5 -> 170L; else -> 247L }
+        enqueue { send(remoteMsg { msg(10, Pb().varint(1, c).varint(2, 3)) }) }
     }
 
     override fun sendText(text: String) { notify("Typing isn't supported on Android TV yet") }

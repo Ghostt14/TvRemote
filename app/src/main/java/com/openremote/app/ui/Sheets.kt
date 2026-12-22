@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -127,17 +128,20 @@ fun AddIpDialog(onAdd: (String, Brand) -> Unit, onDismiss: () -> Unit) {
 
 @Composable
 private fun PinHeader(title: String, pinMode: Boolean, count: Int, onToggle: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 16.sp)
-            if (pinMode) Text("Tap a tile to pin or unpin it · $count/$MAX_PINS pinned", color = Dim, fontSize = 11.sp)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.size(38.dp).clip(CircleShape).background(if (pinMode) PinBlue else Panel2).clickable(onClick = onToggle),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Default.PushPin, if (pinMode) "Done pinning" else "Pin", tint = if (pinMode) Color(0xFF0B1020) else Color.White, modifier = Modifier.size(18.dp))
         }
-        TextButton(onClick = onToggle) {
-            Icon(Icons.Default.PushPin, null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(4.dp))
-            Text(if (pinMode) "Done" else "Pin")
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text(title, fontSize = 16.sp)
+            if (pinMode) Text("Tap tiles to pin · $count/$MAX_PINS", color = PinBlue, fontSize = 11.sp)
         }
     }
+    Spacer(Modifier.height(10.dp))
 }
 
 @Composable
@@ -155,7 +159,7 @@ fun AppsSheet(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(apps) { app ->
-                AppTile(Modifier, app, icons[app.id], true, app.id in pinned) { if (pinMode) onTogglePin(app) else onPick(app) }
+                AppTile(Modifier, app, icons[app.id], true, app.id in pinned, pinMode) { if (pinMode) onTogglePin(app) else onPick(app) }
             }
         }
     }
@@ -215,7 +219,7 @@ fun InputsSheet(
             items((1..6).toList()) { i ->
                 Tile(Modifier, Panel2, height = 46.dp, onClick = { if (pinMode) onTogglePin(i) else onPick(i) }, onLong = { onLong(i) }) {
                     InputContent(inputs[i] ?: defaultInput(i))
-                    if (i in pinned) PinBadge()
+                    PinOverlay(pinMode, i in pinned)
                 }
             }
         }

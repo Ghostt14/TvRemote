@@ -21,7 +21,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.input.pointer.positionChange
 import kotlin.math.hypot
 import androidx.compose.foundation.background
@@ -285,7 +284,7 @@ fun GyroPad(modifier: Modifier, sens: Float, send: (Key) -> Unit, tick: () -> Un
 
 /**
  * "Slider mode" for volume. The panel shows the TV's volume as a big number over a flat fill.
- * To change it, press the top edge of the fill (the line) and hold for half a second, then drag.
+ * To change it, press the top edge of the fill (the line) and drag. It grabs instantly.
  * Touches anywhere else are ignored, so brushing past never changes the volume by accident.
  */
 @Composable
@@ -304,13 +303,11 @@ fun VolumeSlider(modifier: Modifier, level: Int, onSet: (Int) -> Unit, tick: () 
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val lineY = h * (1f - curLevel / 100f)
                     if (abs(down.position.y - lineY) > reach) return@awaitEachGesture
-                    var letGo = false
-                    withTimeoutOrNull(500) { waitForUpOrCancellation(); letGo = true }
-                    if (letGo) return@awaitEachGesture
+                    down.consume()
                     grabbed = true
                     curTick()
                     val startLevel = curLevel
-                    val startY = (currentEvent.changes.firstOrNull { it.id == down.id } ?: down).position.y
+                    val startY = down.position.y
                     while (true) {
                         val ev = awaitPointerEvent()
                         val ch = ev.changes.firstOrNull { it.id == down.id } ?: break

@@ -16,6 +16,7 @@ val Dim = Color(0xFF8A93A3)
 val Danger = Color(0xFFFF6B6B)
 val Good = Color(0xFF5FD38D)
 val Warn = Color(0xFFFFC857)
+val PinBlue = Color(0xFF7CC8FF)
 
 @Composable
 fun OpenRemoteTheme(content: @Composable () -> Unit) {

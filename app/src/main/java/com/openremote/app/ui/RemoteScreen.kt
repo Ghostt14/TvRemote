@@ -253,7 +253,7 @@ private val fallbackColors = listOf(0xFF3B5BDB, 0xFF0CA678, 0xFFE8590C, 0xFF9C36
 
 /** A small rectangle for an installed app: its real icon if the TV gave one, else our logo, else a letter. */
 @Composable
-fun AppTile(modifier: Modifier, app: TvApp, icon: androidx.compose.ui.graphics.ImageBitmap?, showName: Boolean, pinned: Boolean = false, onClick: () -> Unit) {
+fun AppTile(modifier: Modifier, app: TvApp, icon: androidx.compose.ui.graphics.ImageBitmap?, showName: Boolean, pinned: Boolean = false, pinMode: Boolean = false, onClick: () -> Unit) {
     val entry = Catalog.match(app.name)
     val color = when {
         icon != null -> Panel2
@@ -270,7 +270,7 @@ fun AppTile(modifier: Modifier, app: TvApp, icon: androidx.compose.ui.graphics.I
                 if (showName) Text(app.name, color = Color.White, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        if (pinned) PinBadge()
+        PinOverlay(pinMode, pinned)
     }
 }
 
@@ -304,4 +304,15 @@ private fun <T> ScrollRow(list: List<T>, key: (T) -> Any, onMore: () -> Unit, ti
             Icon(Icons.Default.Apps, "More", tint = Color.White)
         }
     }
+}
+
+/** While pinning: unpinned tiles are greyed out, pinned ones glow light blue with a pin. */
+@Composable
+fun BoxScope.PinOverlay(pinMode: Boolean, pinned: Boolean) {
+    if (pinMode) {
+        Box(
+            Modifier.fillMaxSize().background(if (pinned) PinBlue.copy(alpha = 0.60f) else Color(0xFF2B323D).copy(alpha = 0.80f))
+        )
+    }
+    if (pinned) PinBadge()
 }

@@ -30,6 +30,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -126,22 +127,16 @@ fun AddIpDialog(onAdd: (String, Brand) -> Unit, onDismiss: () -> Unit) {
     )
 }
 
+/** Small round pin button that floats over the corner of the first tile. */
 @Composable
-private fun PinHeader(title: String, pinMode: Boolean, count: Int, onToggle: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier.size(38.dp).clip(CircleShape).background(if (pinMode) PinBlue else Panel2).clickable(onClick = onToggle),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(Icons.Default.PushPin, if (pinMode) "Done pinning" else "Pin", tint = if (pinMode) Color(0xFF0B1020) else Color.White, modifier = Modifier.size(18.dp))
-        }
-        Spacer(Modifier.width(12.dp))
-        Column {
-            Text(title, fontSize = 16.sp)
-            if (pinMode) Text("Tap tiles to pin · $count/$MAX_PINS", color = PinBlue, fontSize = 11.sp)
-        }
+private fun PinFab(pinMode: Boolean, onToggle: () -> Unit, modifier: Modifier) {
+    Box(
+        modifier.size(26.dp).shadow(4.dp, CircleShape).clip(CircleShape)
+            .background(if (pinMode) PinBlue else Panel2).clickable(onClick = onToggle),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(Icons.Default.PushPin, if (pinMode) "Done pinning" else "Pin", tint = if (pinMode) Color(0xFF0B1020) else Color.White, modifier = Modifier.size(14.dp))
     }
-    Spacer(Modifier.height(10.dp))
 }
 
 @Composable
@@ -151,16 +146,18 @@ fun AppsSheet(
 ) {
     var pinMode by remember { mutableStateOf(false) }
     AppSheet(onDismiss) {
-        PinHeader("Apps", pinMode, pinned.size) { pinMode = !pinMode }
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(5),
-            modifier = Modifier.heightIn(max = 420.dp).padding(horizontal = 16.dp).padding(bottom = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(apps) { app ->
-                AppTile(Modifier, app, icons[app.id], true, app.id in pinned, pinMode) { if (pinMode) onTogglePin(app) else onPick(app) }
+        Box(Modifier.padding(horizontal = 16.dp).padding(top = 6.dp, bottom = 20.dp)) {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(5),
+                modifier = Modifier.heightIn(max = 420.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(apps) { app ->
+                    AppTile(Modifier, app, icons[app.id], true, app.id in pinned, pinMode) { if (pinMode) onTogglePin(app) else onPick(app) }
+                }
             }
+            PinFab(pinMode, { pinMode = !pinMode }, Modifier.align(Alignment.TopStart).offset(x = (-6).dp, y = (-12).dp))
         }
     }
 }
@@ -209,19 +206,21 @@ fun InputsSheet(
 ) {
     var pinMode by remember { mutableStateOf(false) }
     AppSheet(onDismiss) {
-        PinHeader("Inputs", pinMode, pinned.size) { pinMode = !pinMode }
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(5),
-            modifier = Modifier.heightIn(max = 420.dp).padding(horizontal = 16.dp).padding(bottom = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items((1..6).toList()) { i ->
-                Tile(Modifier, Panel2, height = 46.dp, onClick = { if (pinMode) onTogglePin(i) else onPick(i) }, onLong = { onLong(i) }) {
-                    InputContent(inputs[i] ?: defaultInput(i))
-                    PinOverlay(pinMode, i in pinned)
+        Box(Modifier.padding(horizontal = 16.dp).padding(top = 6.dp, bottom = 20.dp)) {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(5),
+                modifier = Modifier.heightIn(max = 420.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items((1..6).toList()) { i ->
+                    Tile(Modifier, Panel2, height = 46.dp, onClick = { if (pinMode) onTogglePin(i) else onPick(i) }, onLong = { onLong(i) }) {
+                        InputContent(inputs[i] ?: defaultInput(i))
+                        PinOverlay(pinMode, i in pinned)
+                    }
                 }
             }
+            PinFab(pinMode, { pinMode = !pinMode }, Modifier.align(Alignment.TopStart).offset(x = (-6).dp, y = (-12).dp))
         }
     }
 }

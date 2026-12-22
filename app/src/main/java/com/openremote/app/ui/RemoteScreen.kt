@@ -80,13 +80,14 @@ fun RemoteApp(vm: RemoteViewModel) {
     // The finder scans only while it is open; once a TV is picked there's no reason to keep looking.
     LaunchedEffect(showPicker) { if (showPicker) vm.startScan() else vm.stopScan() }
 
-    Box(Modifier.fillMaxSize().background(Bg)) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(Bg)) {
+    // The screen is fixed. The pad slot shrinks on short phones so everything always fits.
+    val padSlot = (maxHeight - 556.dp).coerceIn(190.dp, 262.dp)
     Column(
         Modifier
             .fillMaxSize()
             .systemBarsPadding()
             .padding(horizontal = 16.dp)
-            .verticalScroll(rememberScrollState())
     ) {
         TopBar(
             tv = current,
@@ -98,7 +99,7 @@ fun RemoteApp(vm: RemoteViewModel) {
         Spacer(Modifier.height(8.dp))
         ModeToggle(mode) { mode = it }
         Spacer(Modifier.height(12.dp))
-        PadArea(mode, settings, send, tick)
+        PadArea(mode, settings, padSlot, send, tick)
         Spacer(Modifier.height(14.dp))
 
         Row(Modifier.fillMaxWidth().height(170.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -127,16 +128,16 @@ fun RemoteApp(vm: RemoteViewModel) {
         // Pinned items come first; the rest follow and can be reached by scrolling the row sideways.
         val rowApps = pinnedApps.mapNotNull { id -> apps.firstOrNull { it.id == id } } + apps.filter { it.id !in pinnedApps }
         if (rowApps.isNotEmpty()) {
-            Spacer(Modifier.height(30.dp))
+            Spacer(Modifier.height(22.dp))
             ScrollRow(rowApps, { it.id }, { showApps = true }) { app, m ->
                 AppTile(m, app, icons[app.id], false) { tick(); vm.launch(app) }
             }
         }
 
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(14.dp))
         val rowInputs = pinnedInputs + (1..6).filter { it !in pinnedInputs }
         ScrollRow(rowInputs, { it }, { showInputs = true }) { i, m ->
-            Tile(m, Panel, height = 52.dp, onClick = { tick(); vm.input(i) }, onLong = { editInput = i }) {
+            Tile(m, Panel, height = 44.dp, onClick = { tick(); vm.input(i) }, onLong = { editInput = i }) {
                 InputContent(inputs[i] ?: defaultInput(i))
             }
         }
@@ -171,7 +172,7 @@ fun RemoteApp(vm: RemoteViewModel) {
 @Composable
 private fun TopBar(tv: Tv?, onPower: () -> Unit, onPick: () -> Unit, onInfo: () -> Unit, onSettings: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(top = 40.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onPower, modifier = Modifier.size(46.dp).background(Panel, CircleShape)) {
             Icon(Icons.Default.PowerSettingsNew, "Power", tint = Danger)
         }
@@ -260,7 +261,7 @@ fun AppTile(modifier: Modifier, app: TvApp, icon: androidx.compose.ui.graphics.I
         entry != null -> Color(entry.color)
         else -> Color(fallbackColors[(app.name.hashCode() and 0x7FFFFFFF) % fallbackColors.size])
     }
-    Tile(modifier, color, height = if (showName) 46.dp else 52.dp, onClick = onClick) {
+    Tile(modifier, color, height = if (showName) 46.dp else 44.dp, onClick = onClick) {
         if (icon != null) {
             Image(icon, app.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         } else {
@@ -293,14 +294,14 @@ fun BoxScope.PinBadge() {
  */
 @Composable
 private fun <T> ScrollRow(list: List<T>, key: (T) -> Any, onMore: () -> Unit, tile: @Composable (T, Modifier) -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         BoxWithConstraints(Modifier.weight(1f)) {
-            val tileW = (maxWidth - 30.dp) / MAX_PINS
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            val tileW = (maxWidth - 24.dp) / MAX_PINS
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(list, key = key) { tile(it, Modifier.width(tileW)) }
             }
         }
-        Tile(Modifier.width(52.dp), Panel, height = 52.dp, onClick = onMore) {
+        Tile(Modifier.width(44.dp), Panel, height = 44.dp, onClick = onMore) {
             Icon(Icons.Default.Apps, "More", tint = Color.White)
         }
     }

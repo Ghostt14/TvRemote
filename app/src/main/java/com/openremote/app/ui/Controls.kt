@@ -346,14 +346,15 @@ private fun UpDown(upKey: Key, downKey: Key, send: (Key) -> Unit, tick: () -> Un
 
 /** The big pad: D-pad, trackpad or gyro area. All share one fixed-height slot so nothing below jumps. */
 @Composable
-fun PadArea(mode: ControlMode, settings: Settings, send: (Key) -> Unit, tick: () -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxWidth().height(262.dp), contentAlignment = Alignment.Center) {
-        val w = maxWidth.coerceAtMost(260.dp)
+fun PadArea(mode: ControlMode, settings: Settings, slot: androidx.compose.ui.unit.Dp, send: (Key) -> Unit, tick: () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth().height(slot), contentAlignment = Alignment.Center) {
+        val w = minOf(maxWidth, 260.dp, slot / 0.89f)
         val wide = maxWidth.coerceAtMost(320.dp)
+        val padH = slot - 26.dp
         when (mode) {
             ControlMode.DPAD -> DPad(w, send, tick)
-            ControlMode.TRACKPAD -> TrackPad(Modifier.width(wide).height(236.dp), settings.trackpadSens, send, tick)
-            ControlMode.GYRO -> GyroPad(Modifier.width(wide).height(236.dp), settings.gyroSens, send, tick)
+            ControlMode.TRACKPAD -> TrackPad(Modifier.width(wide).height(padH), settings.trackpadSens, send, tick)
+            ControlMode.GYRO -> GyroPad(Modifier.width(wide).height(padH), settings.gyroSens, send, tick)
         }
     }
 }
